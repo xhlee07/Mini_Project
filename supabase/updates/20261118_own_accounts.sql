@@ -225,7 +225,8 @@ begin
  else
   update public.staff set recovery_code_hash=encode(digest(code||staff_id::text,'sha256'),'hex'), recovery_expires=now()+interval '15 minutes' where staff_id=rec.profile_id;
  end if;
- return jsonb_build_object('message','Email delivery is not configured. Your recovery code is '||code);
+ return jsonb_build_object('message','
+ Email delivery is not configured. Your recovery code is '||code);
 end $$;
 
 create or replace function public.ctfly_resend(p_email text) returns jsonb

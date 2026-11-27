@@ -56,7 +56,12 @@ class CtflyApi(
                     connection.readTimeout = 20000
                     connection.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
                     connection.setRequestProperty("Content-Type", "application/json")
-                    if (token != null) connection.setRequestProperty("X-CTFLY-Session", token)
+                    if (token != null) {
+                        connection.setRequestProperty("X-CTFLY-Session", token)
+                        // Edge Functions do not receive the custom session header, so the bearer is repeated.
+                        if (path.startsWith("/functions/"))
+                            connection.setRequestProperty("Authorization", "Bearer $token")
+                    }
                     if (body != null) {
                         connection.doOutput = true
                         connection.outputStream.use { it.write(body.toString().toByteArray()) }
@@ -232,12 +237,18 @@ class CtflyApi(
         if (!authenticated) return request("/functions/v1/staff-device-auth", body)
         val generation = sessionGeneration
         val token = accessToken(expectedGeneration = generation)
+        val payload = JSONObject(body.toString()).put("session", token)
         val response =
             try {
-                request("/functions/v1/staff-device-auth", body, token)
+                request("/functions/v1/staff-device-auth", payload, token)
             } catch (e: ApiFailure) {
                 if (e.status != 401) throw e
-                request("/functions/v1/staff-device-auth", body, accessToken(token, generation))
+                val refreshed = accessToken(token, generation)
+                request(
+                    "/functions/v1/staff-device-auth",
+                    JSONObject(body.toString()).put("session", refreshed),
+                    refreshed,
+                )
             }
         if (generation != sessionGeneration)
             throw kotlinx.coroutines.CancellationException("Account changed")
@@ -279,10 +290,14 @@ class CtflyApi(
         }
 
     override suspend fun recover(email: String): String =
-        request("/rest/v1/rpc/ctfly_recover", obj("p_email" to email.trim())).text(
-            "message",
-            "If an account exists, a recovery code has been prepared.",
-        )
+        request(
+                "/functions/v1/club-services",
+                obj("operation" to "recovery", "email" to email.trim()),
+            )
+            .text(
+                "message",
+                "If an account exists, a recovery code has been sent to that email.",
+            )
 
     override suspend fun resend(email: String): String =
         request("/rest/v1/rpc/ctfly_resend", obj("p_email" to email.trim())).text(

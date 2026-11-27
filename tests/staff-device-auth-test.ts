@@ -26,7 +26,7 @@ globalThis.fetch=async(input:RequestInfo|URL,init?:RequestInit)=>{
   return Response.json({devices:[{id:device,staff_name:b.p_data.staff_name,device_name:'Test phone'}],limit:5});
  }
  if(url.endsWith('/ctfly_staff_devices')){
-  if(b.p_operation==='register'||h.get('X-CTFLY-Session')!=='staff-session')throw Error('Device management must use the session');
+  if(h.get('apikey')!=='sb_secret_fixture'||b.p_operation==='register'||h.get('X-CTFLY-Session')!=='staff-session')throw Error('Device management must use the session');
   if(b.p_operation==='remove')registered=false;
   return Response.json({devices:registered?[{id:device,staff_name:b.p_data.staff_name??'Test staff',device_name:'Test phone'}]:[],limit:5});
  }
@@ -50,6 +50,8 @@ check((await call(registration)).status===401,'Registration needs password-authe
 check((await call({...registration,signature:await sign('wrong')} ,'staff-session')).status===403,'Registration needs the device private key');
 check((await call({...registration,owner:crypto.randomUUID()},'staff-session')).status===200,'Registration uses the authenticated owner');
 check((await call({operation:'list'})).status===401,'Device names are private');
+check((await call({operation:'list', session:'staff-session'})).status===200,'Body session works when the gateway drops the header');
+check((await call({operation:'list', session:'other-session'})).status===400,'Wrong body session is rejected');
 async function login(signatureMessage?:string){
  const c=await (await call({operation:'challenge',device_id:device})).json();
  return {operation:'login',device_id:device,challenge_id:c.challenge_id,signature:await sign(signatureMessage??`ctfly-login:${device}:${c.challenge_id}:${c.nonce}`)};

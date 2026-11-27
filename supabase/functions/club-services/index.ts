@@ -46,17 +46,49 @@ async function dispatch(secret:string){
  }
  return {configured:true,processed};
 }
+function mailReady(){const smtpUser=env('SMTP_USER'),smtpPassword=env('SMTP_APP_PASSWORD').replace(/\s/g,''),resend=env('RESEND_API_KEY'),from=env('RECEIPT_FROM');return Boolean(resend&&from)||Boolean(smtpUser&&smtpPassword);}
+async function sendMessage(to:string,subject:string,html:string,text:string){
+ const smtpUser=env('SMTP_USER'),smtpPassword=env('SMTP_APP_PASSWORD').replace(/\s/g,''),resend=env('RESEND_API_KEY'),from=env('RECEIPT_FROM');
+ if(resend&&from){
+  const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+resend,'Content-Type':'application/json'},body:JSON.stringify({from,to:[to],subject,html,text}),signal:AbortSignal.timeout(12000)});
+  if(!res.ok)throw Error('Mail provider rejected the request');
+  return;
+ }
+ const port=Number(env('SMTP_PORT')||'465');
+ const transport=nodemailer.createTransport({host:env('SMTP_HOST')||'smtp.gmail.com',port,secure:port===465,requireTLS:port!==465,auth:{user:smtpUser,pass:smtpPassword},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:12000,disableFileAccess:true,disableUrlAccess:true});
+ try{
+  await transport.verify();
+  const result=await transport.sendMail({from:'CTFLY Gaming Cafe <'+smtpUser+'>',to,subject,html,text});
+  if(!result.accepted?.length)throw Error('Recipient rejected');
+ }finally{transport.close();}
+}
+async function recoveryMail(body:{email?:unknown}){
+ const email=String(body.email??'').trim().toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({message:'Enter a valid email address.'},400);
+ if(!mailReady())return json({message:'Email delivery is not configured.'},503);
+ const issued=await rpc('ctfly_issue_recovery',{p_email:email},admin) as {status?:string;code?:string};
+ if(issued.status!=='issued')return json({message:'If an account exists, a recovery code has been sent to that email.'});
+ const code=String(issued.code??'');
+ if(!/^\d{6}$/.test(code))return json({message:'The recovery email could not be sent. Try again.'},502);
+ const subject='Your CTFLY recovery code';
+ const text='Your CTFLY recovery code is '+code+'. It expires in 15 minutes. If you did not ask to reset your password, you can ignore this email.';
+ const html='<p>Your CTFLY recovery code is <strong style="font-size:22px;letter-spacing:4px">'+code+'</strong>.</p><p>It expires in 15 minutes. If you did not ask to reset your password, you can ignore this email.</p>';
+ try{await sendMessage(email,subject,html,text);}catch{return json({message:'The recovery email could not be sent. Try again.'},502);}
+ return json({message:'If an account exists, a recovery code has been sent to that email.'});
+}
 Deno.serve(async req=>{
  if(req.method!=='POST')return json({message:'POST required'},405);
  try{
   const secret=req.headers.get('X-Receipt-Worker');
   if(secret){try{return json(await dispatch(secret));}catch(e){console.error('Receipt worker unavailable:',e instanceof Error?e.message:'Service failure');return json({message:'Worker authentication or service failed'},403);}}
+  if(Number(req.headers.get('Content-Length')||0)>6000000)return json({message:'Image exceeds 4 MB'},413);
+  const body=await req.json();
+  if(body.operation==='recovery')return await recoveryMail(body);
   const session=req.headers.get('X-CTFLY-Session')??'';if(!session)return json({message:'Sign in required'},401);
   let user:{id?:string};
   try{user=await rpc('ctfly_session_profile',{},anon,session);}catch{return json({message:'Sign in required'},401);}
   if(!user.id)return json({message:'Sign in required'},401);
-  if(Number(req.headers.get('Content-Length')||0)>6000000)return json({message:'Image exceeds 4 MB'},413);
-  const body=await req.json();if(body.operation!=='poster')return json({message:'Unsupported operation'},400);
+  if(body.operation!=='poster')return json({message:'Unsupported operation'},400);
   const snapshot=await rpc('ctfly_snapshot',{},anon,session);
   if(!['staff','admin'].includes(snapshot.profile?.role)||!snapshot.profile?.active)return json({message:'Staff access required'},403);
   if(typeof body.base64!=='string'||body.base64.length>5592408)return json({message:'Image must be a JPEG under 4 MB'},400);
