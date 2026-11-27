@@ -53,6 +53,15 @@ async function verify(publicKey: string, signature: string, message: string) {
   } catch { return false; }
 }
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+// The API gateway drops X-CTFLY-Session before an Edge Function runs. PostgREST still receives it.
+function callerSession(req: Request, body: { session?: unknown }): string {
+  const header = (req.headers.get('X-CTFLY-Session') ?? '').trim();
+  if (header) return header;
+  const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.get('Authorization') ?? '')?.[1] ?? '';
+  if (bearer && !bearer.startsWith('eyJ') && !bearer.startsWith('sb_')) return bearer;
+  const session = typeof body.session === 'string' ? body.session.trim() : '';
+  return session.length <= 256 && session && !session.startsWith('eyJ') && !session.startsWith('sb_') ? session : '';
+}
 export async function handler(req: Request): Promise<Response> {
   try {
     if (req.method !== 'POST') return json({ message: 'POST required.' }, 405);
@@ -64,7 +73,7 @@ export async function handler(req: Request): Promise<Response> {
     const device = body.device_id;
     if (body.operation !== 'list' && !uuid(device)) throw new Rejection('Invalid device registration.');
     if (['list', 'register', 'remove'].includes(body.operation)) {
-      const token = req.headers.get('X-CTFLY-Session') ?? '';
+      const token = callerSession(req, body);
       if (!token) throw new Rejection('Please sign in first.', 401);
       // The session token identifies the staff member. The client cannot choose the owner.
       const user = await request('/rest/v1/rpc/ctfly_session_profile', {}, anon, token);
@@ -79,7 +88,7 @@ export async function handler(req: Request): Promise<Response> {
       return json(await request('/rest/v1/rpc/ctfly_staff_devices', {
         p_operation: body.operation,
         p_data: { device_id: device },
-      }, anon, token));
+      }, admin, token));
     }
     const auth = (operation: string) => request('/rest/v1/rpc/ctfly_staff_device_auth', { p_operation: operation, p_device: device, p_challenge: body.challenge_id ?? null }, admin);
     if (body.operation === 'challenge') return json(await auth('challenge'));
