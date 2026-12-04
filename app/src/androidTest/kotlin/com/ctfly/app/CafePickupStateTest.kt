@@ -165,7 +165,7 @@ class CafePickupStateTest {
             it.cartChange("1", 1)
             it.cartChange("2", 1)
         }
-        val button = compose.onNodeWithText("Review & pay")
+        val button = compose.onNodeWithContentDescription("Review & pay")
         button.assertIsDisplayed()
         capture(name)
         if (width > height && width < 840)
@@ -193,8 +193,10 @@ class CafePickupStateTest {
     fun readyAlertOpensSingleUseQrAndDisappearsAfterCollection() {
         Assume.assumeFalse(BuildConfig.STAFF_APP)
         launch(390, 844, ready = true)
-        compose.onNodeWithText("Your order is ready!").assertIsDisplayed()
-        compose.onNodeWithText("Show QR").performClick()
+        compose.onNodeWithText("1").assertIsDisplayed()
+        compose.onNodeWithText("Your order is ready!").assertDoesNotExist()
+        compose.onNodeWithContentDescription("My bookings").performClick()
+        openPickupQr()
         compose
             .onNodeWithContentDescription("Order pickup QR code")
             .performScrollTo()
@@ -219,6 +221,20 @@ class CafePickupStateTest {
             compose.onAllNodesWithText("Order collected").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription("Order pickup QR code").assertDoesNotExist()
+    }
+
+    @Test
+    fun readyBadgeCountsSeparateOrders() {
+        Assume.assumeFalse(BuildConfig.STAFF_APP)
+        launch(390, 844, ready = true)
+        val second = JSONObject(fixture.rows("orders").single().toString())
+            .put("id", "33333333-3333-4333-8333-333333333333")
+        fixture.getJSONArray("orders").put(second)
+        change { it.refresh(silent = true) }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("2").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("2").assertIsDisplayed()
+        compose.onNodeWithText("Your order is ready!").assertDoesNotExist()
+        capture("discover-two-ready-orders")
     }
 
     @Test
@@ -298,7 +314,7 @@ class CafePickupStateTest {
             it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
         compose.waitForIdle()
-        compose.onNodeWithText("Review & pay").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Review & pay").assertIsDisplayed()
         change {
             assertEquals(1, it.cart()["1"])
             assertEquals("Café", it.field("page"))
@@ -309,10 +325,16 @@ class CafePickupStateTest {
     fun landscapePickupQrIsFullyVisible() {
         Assume.assumeFalse(BuildConfig.STAFF_APP)
         launch(800, 390, ready = true)
-        compose.onNodeWithText("Show QR").performClick()
+        compose.onNodeWithContentDescription("My bookings").performClick()
+        openPickupQr()
         val node = compose.onNodeWithContentDescription("Order pickup QR code").performScrollTo()
         node.assertIsDisplayed()
         assertTrue(node.fetchSemanticsNode().boundsInRoot.height <= 180)
         capture("landscape-pickup-qr")
+    }
+
+    private fun openPickupQr() {
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Show pickup QR"))
+        compose.onNodeWithText("Show pickup QR").performClick()
     }
 }

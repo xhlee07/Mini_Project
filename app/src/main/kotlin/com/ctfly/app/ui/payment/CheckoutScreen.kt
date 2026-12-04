@@ -67,6 +67,7 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
     val status = pay.text("status")
     val q = if (pay.paymentId().isBlank()) vm.checkoutQuote else pay
     val pending = status in listOf("Pending", "Processing")
+    val booking = vm.field("checkoutKind") == "Booking"
     val canAct = !vm.busy && !vm.checkoutLeaving
     val feedback = vm.validationError.ifBlank { vm.message }
     val expired =
@@ -138,7 +139,14 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
                         HorizontalDivider()
                         AmountLine("Total", q.optInt("total"))
                         AppText(
-                            tr("Checkout points: %s").format(q.optInt("points").toString()),
+                            tr(
+                                    when {
+                                        pay.optBoolean("member_points_credited") -> "Member points earned: %s"
+                                        booking && (status.isBlank() || pending) -> "Member points on confirmation: %s"
+                                        else -> "Checkout points: %s"
+                                    }
+                                )
+                                .format(q.optInt("points")),
                             color = Lime,
                             localize = false,
                         )
@@ -303,7 +311,7 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
             item {
                 if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Lime)
                 TextButton(onClick = onBack, enabled = !vm.checkoutLeaving) {
-                    AppText("Back to your plans")
+                    AppText(if (status == "Succeeded") "Back to your plans" else "Back")
                 }
             }
         }

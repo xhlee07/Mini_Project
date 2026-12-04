@@ -20,6 +20,7 @@ import com.ctfly.app.BuildConfig
 import com.ctfly.app.database.remote.rows
 import com.ctfly.app.database.remote.eventId
 import com.ctfly.app.database.remote.promotionId
+import com.ctfly.app.database.remote.registrationId
 import com.ctfly.app.database.remote.text
 import com.ctfly.app.domain.StaffDateFilter
 import com.ctfly.app.domain.dateLabel
@@ -35,6 +36,7 @@ import com.ctfly.app.ui.common.Lime
 import com.ctfly.app.ui.common.Muted
 import com.ctfly.app.ui.common.Photo
 import com.ctfly.app.ui.common.SurfaceCard
+import com.ctfly.app.ui.dialog.DialogFrame
 import com.ctfly.app.ui.staff.common.openForm
 import com.ctfly.app.ui.staff.common.person
 import com.ctfly.app.ui.staff.navigation.StaffModuleHeader
@@ -178,6 +180,34 @@ fun EventInformation(e: JSONObject) {
 }
 
 @Composable
+fun CompetitionEntriesDialog(vm: AppViewModel) {
+    val eventId = vm.field("entriesEvent")
+    val event = vm.rows("events").find { it.eventId() == eventId }
+    val entries = vm.rows("registrations").filter {
+        it.text("event_id") == eventId && it.text("status") == "Registered"
+    }
+    DialogFrame("Entries", vm) {
+        event?.let { AppText(it.text("name"), fontWeight = FontWeight.Bold, localize = false) }
+        if (entries.isEmpty()) AppText("No teams registered yet.", color = Muted)
+        for (entry in entries) {
+            SurfaceCard {
+                AppText(entry.text("team"), fontWeight = FontWeight.Bold, localize = false)
+                if (entry.optBoolean("paid")) Chip("Paid", Aqua)
+                else
+                    TextButton(onClick = {
+                        vm.set("paymentKind", "Event")
+                        vm.set("paymentId", entry.registrationId())
+                        vm.set("dialog", "pay")
+                    }) {
+                        AppText("Collect ${money(entry.optInt("fee"))}")
+                    }
+            }
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun StaffEventsScreen(vm: AppViewModel) {
     val tab = vm.field("staffEventsTab", "Competitions")
     LazyColumn(
@@ -217,25 +247,23 @@ fun StaffEventsScreen(vm: AppViewModel) {
                         "${e.text("game")} · ${money(e.optInt("fee"))} / team · ${e.optInt("capacity")} slots"
                     )
                     EventInformation(e)
-                    if (e.text("status") !in listOf("Running", "Completed"))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         OutlinedButton(
                             onClick = {
-                                vm.openForm(
-                                    "save_event",
-                                    JSONObject(e.toString())
-                                        .put(
-                                            "fee_rm",
-                                            "%.2f"
-                                                .format(
-                                                    java.util.Locale.US,
-                                                    e.optInt("fee") / 100.0,
-                                                ),
-                                        ),
-                                )
+                                vm.set("entriesEvent", e.eventId())
+                                vm.set("dialog", "competitionEntries")
                             }
                         ) {
-                            AppText("Edit competition")
+                            AppText("Entries")
                         }
+                        if (e.text("status") !in listOf("Running", "Completed"))
+                            OutlinedButton(onClick = { vm.openForm("save_event", e) }) {
+                                AppText("Edit competition")
+                            }
+                    }
                 }
             }
             if (vm.rows("events").onStaffDay(vm, "eventHistoryDay", "starts_at").isEmpty())

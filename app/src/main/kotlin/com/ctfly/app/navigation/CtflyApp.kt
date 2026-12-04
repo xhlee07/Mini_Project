@@ -54,6 +54,7 @@ import com.ctfly.app.ui.common.Photo
 import com.ctfly.app.ui.common.Violet
 import com.ctfly.app.ui.customer.bookings.BookingsScreen
 import com.ctfly.app.ui.customer.cafe.CafeScreen
+import com.ctfly.app.ui.customer.cafe.openCafeOrders
 import com.ctfly.app.ui.customer.discover.BookingSummary
 import com.ctfly.app.ui.customer.discover.DiscoverScreen
 import com.ctfly.app.ui.customer.events.EventsScreen
@@ -61,7 +62,6 @@ import com.ctfly.app.ui.customer.membership.ClubScreen
 import com.ctfly.app.ui.customer.play.PlayScreen
 import com.ctfly.app.ui.dialog.AppDialogs
 import com.ctfly.app.ui.notifications.PickupPermissionPrompt
-import com.ctfly.app.ui.notifications.ReadyPickupBanner
 import com.ctfly.app.ui.payment.CheckoutScreen
 import com.ctfly.app.ui.settings.SettingsScreen
 import com.ctfly.app.ui.settings.openSettings
@@ -288,10 +288,7 @@ fun CtflyApp(vm: AppViewModel) {
                                 IconButton(onClick = { vm.set("page", "Manage") }) {
                                     AppIcon(Icons.Outlined.Tune, "Management")
                                 }
-                            if (!vm.crew)
-                                IconButton(onClick = { vm.set("page", "Bookings") }) {
-                                    AppIcon(Icons.Outlined.ConfirmationNumber, "My bookings")
-                                }
+                            if (!vm.crew) CustomerOrdersShortcut(vm)
                             if (vm.crew) TransactionShortcut(vm)
                             if (vm.crew)
                                 IconButton(onClick = { vm.set("page", "Feedback") }) {
@@ -319,7 +316,6 @@ fun CtflyApp(vm: AppViewModel) {
                                     fontSize = 12.sp,
                                 )
                             }
-                        ReadyPickupBanner(vm)
                         Row(Modifier.weight(1f)) {
                             Box(Modifier.weight(1f).fillMaxHeight()) {
                                 key(page) {
@@ -414,6 +410,25 @@ fun CtflyApp(vm: AppViewModel) {
             )
     }
     StaffFingerprintOffer(vm)
+}
+
+@Composable
+private fun CustomerOrdersShortcut(vm: AppViewModel) {
+    val readyCount = vm.rows("orders").count {
+        it.optBoolean("paid") && it.text("status") == "Ready"
+    }
+    IconButton(onClick = {
+        if (readyCount > 0) vm.openCafeOrders() else vm.set("page", "Bookings")
+    }) {
+        BadgedBox(badge = {
+            if (readyCount > 0)
+                Badge(containerColor = MaterialTheme.colorScheme.error) {
+                    AppText(readyCount.toString(), color = MaterialTheme.colorScheme.onError)
+                }
+        }) {
+            AppIcon(Icons.Outlined.ConfirmationNumber, "My bookings")
+        }
+    }
 }
 
 private suspend fun Lifecycle.repeatOnLifecycleCompat(

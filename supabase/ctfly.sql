@@ -2167,5 +2167,85 @@ end $$;
 revoke all on function public.ctfly_staff_device_auth(text,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.ctfly_staff_device_auth(text,uuid,uuid) to service_role;
 
+-- Section: online-booking-member-points
+alter table public.test_payments
+    add column if not exists member_points_credited boolean not null default false;
+
+create or replace function private.sync_booking_member_points() returns trigger
+language plpgsql set search_path = public, pg_temp as $$
+begin
+    if new.kind <> 'Booking' or new.status = old.status then
+        return new;
+    end if;
+
+    if new.status = 'Succeeded' and old.status in ('Pending', 'Processing') and new.points > 0 then
+        update public.profiles set points = points + new.points where profile_id = new.user_id;
+        insert into public.points_transactions(user_id, points, reason)
+        values (new.user_id, new.points, 'Online booking payment');
+        new.member_points_credited := true;
+    elsif new.status = 'Refunded' and old.status = 'Succeeded' and old.member_points_credited then
+        update public.profiles set points = points - old.points
+        where profile_id = old.user_id and points >= old.points;
+        if not found then
+            raise exception 'Earned points have already been spent. Cannot refund this payment.';
+        end if;
+        insert into public.points_transactions(user_id, points, reason)
+        values (old.user_id, -old.points, 'Refunded online booking payment');
+        new.member_points_credited := false;
+    end if;
+    return new;
+end $$;
+
+revoke all on function private.sync_booking_member_points() from public, anon, authenticated;
+drop trigger if exists sync_booking_member_points on public.test_payments;
+create trigger sync_booking_member_points before update of status on public.test_payments
+for each row execute function private.sync_booking_member_points();
+
+-- Section: competition-edit-dates
+do $$
+declare
+    def text;
+    updated text;
+begin
+    def := pg_get_functiondef('private.validate_club_input(text,jsonb)'::regprocedure);
+    updated := replace(def,
+        $old$if st<now() then raise exception 'Start date / time has already passed.'; end if;$old$,
+        $new$if a='schedule' and st<now() then raise exception 'Start date / time has already passed.'; end if;$new$);
+    if updated <> def then
+        execute updated;
+    elsif strpos(def, $new$if a='schedule' and st<now()$new$) = 0 then
+        raise exception 'Unexpected competition validator. Check the installed schema before applying this update.';
+    end if;
+
+    def := pg_get_functiondef('private.save_club_event(jsonb)'::regprocedure);
+    if strpos(def, 'Validate new or changed competition dates') = 0 then
+        updated := replace(def,
+            $old$if close_at>st or close_at<=now() then raise exception 'Registration closing date / time must be in the future and no later than the competition start.'; end if;$old$,
+            $new$if close_at>st then raise exception 'Registration closing date / time must be no later than the competition start.'; end if;$new$);
+        if updated = def then
+            raise exception 'Unexpected competition deadline validation.';
+        end if;
+        def := replace(updated,
+            $old$if old.event_id is null then raise exception 'Competition no longer exists. Refresh the list.'; end if;$old$,
+            $new$if old.event_id is null then raise exception 'Competition no longer exists. Refresh the list.'; end if;
+  -- Validate new or changed competition dates.
+  if st is distinct from old.starts_at and st<=now() then raise exception 'Start date / time has already passed.'; end if;
+  if close_at is distinct from coalesce(old.registration_closes_at,old.starts_at) and close_at<=now()
+   then raise exception 'Registration closing date / time must be in the future.'; end if;$new$);
+        if def = updated then
+            raise exception 'Unexpected competition edit function.';
+        end if;
+        updated := replace(def,
+            'insert into events(name,game,starts_at,ends_at,registration_closes_at,',
+            $new$if st<=now() then raise exception 'Start date / time has already passed.'; end if;
+  if close_at<=now() then raise exception 'Registration closing date / time must be in the future.'; end if;
+  insert into events(name,game,starts_at,ends_at,registration_closes_at,$new$);
+        if updated = def then
+            raise exception 'Unexpected competition creation function.';
+        end if;
+        execute updated;
+    end if;
+end $$;
+
 -- End of database setup
 commit;

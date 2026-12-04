@@ -8,8 +8,18 @@ import com.ctfly.app.state.AppViewModel
 import org.json.JSONObject
 
 fun AppViewModel.openForm(type: String, initial: JSONObject = JSONObject()) {
+    val form = JSONObject(initial.toString())
+    if (type == "save_event") {
+        if (!form.has("fee_rm") && form.has("fee"))
+            form.put("fee_rm", String.format(java.util.Locale.US, "%.2f", form.optInt("fee") / 100.0))
+        val originalDates = JSONObject()
+        for (key in listOf("starts_at", "registration_closes_at")) {
+            originalDates.put(key, form.text(key))
+        }
+        set("formOriginalDates", originalDates.toString())
+    }
     set("formType", type)
-    set("formData", initial.toString())
+    set("formData", form.toString())
     set("dialog", "form")
 }
 

@@ -88,13 +88,16 @@ class CheckoutLifecycleStateTest {
     }
 
     private fun openCheckout() {
-        change { it.openCheckout("Order", orderId) }
+        change {
+            it.set("page", "Café")
+            it.openCheckout("Order", orderId)
+        }
         compose.waitUntil(8000) { vm!!.checkoutQuote.length() > 0 }
         compose.onNodeWithText("Order sent. Pay at the counter.").assertDoesNotExist()
     }
 
-    private fun assertCancelled() {
-        compose.waitUntil(8000) { vm!!.field("page") == "Bookings" && !vm!!.checkoutLeaving }
+    private fun assertCancelled(destination: String = "Café") {
+        compose.waitUntil(8000) { vm!!.field("page") == destination && !vm!!.checkoutLeaving }
         assertEquals("Cancelled", gateway.fixture.rows("orders").single().text("status"))
         assertTrue(vm!!.confirmedCafeOrders().isEmpty())
         compose.onNodeWithText("Order #${orderId.take(8)}").assertDoesNotExist()
@@ -113,6 +116,7 @@ class CheckoutLifecycleStateTest {
                 it.optBoolean("active", true) && it.optInt("stock") > 1
             }
         change {
+            it.set("page", "Café")
             it.cartChange(product.text("id"), 1)
             it.checkout()
         }

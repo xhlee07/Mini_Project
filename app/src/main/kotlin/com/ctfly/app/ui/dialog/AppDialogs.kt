@@ -33,6 +33,7 @@ import com.ctfly.app.domain.bookingInputError
 import com.ctfly.app.domain.bookingPrice
 import com.ctfly.app.domain.money
 import com.ctfly.app.state.AppViewModel
+import com.ctfly.app.ui.admin.events.CompetitionEntriesDialog
 import com.ctfly.app.ui.common.AppText
 import com.ctfly.app.ui.common.Aqua
 import com.ctfly.app.ui.common.DateFields
@@ -60,6 +61,12 @@ import org.json.JSONObject
 fun AppDialogs(vm: AppViewModel) {
     val dialog = vm.field("dialog")
     val context = LocalContext.current
+    val closePayment = {
+        vm.set(
+            "dialog",
+            if (dialog == "pay" && vm.field("paymentKind") == "Event") "competitionEntries" else "",
+        )
+    }
     when (dialog) {
         "book" ->
             DialogFrame("Make it your time.", vm) {
@@ -146,13 +153,15 @@ fun AppDialogs(vm: AppViewModel) {
                                     "guests" to guests,
                                 ),
                                 onResult = {
-                                    if (vm.onlineCheckoutAvailable && it.text("id").isNotBlank())
+                                    if (vm.onlineCheckoutAvailable && it.text("id").isNotBlank()) {
                                         vm.openCheckout("Booking", it.text("id"))
+                                    } else {
+                                        vm.set("page", "Bookings")
+                                        vm.set("bookingTab", "Spaces")
+                                    }
                                 },
                             ) {
                                 vm.set("dialog", "")
-                                vm.set("page", "Bookings")
-                                vm.set("bookingTab", "Spaces")
                             }
                         },
                         enabled = !vm.busy,
@@ -217,7 +226,8 @@ fun AppDialogs(vm: AppViewModel) {
                 AppText(e?.text("name") ?: "Tournament", fontWeight = FontWeight.Bold)
                 Input("Team / player name", vm.field("teamName"), { vm.set("teamName", it) })
                 AppText(
-                    "Entry fee payable at the counter. Registration closes when the bracket is generated.",
+                    if (vm.onlineCheckoutAvailable) "Continue to checkout after registering."
+                    else "Entry fee payable at the counter.",
                     color = Muted,
                     fontSize = 12.sp,
                 )
@@ -335,7 +345,9 @@ fun AppDialogs(vm: AppViewModel) {
         "checkoutRefund" ->
             DialogFrame("Request refund", vm) {
                 AppText(
-                    "Confirming a refund cancels the service and reverses the checkout points."
+                    if (vm.currentCheckoutPayment().optBoolean("member_points_credited"))
+                        "Confirming a refund cancels the booking and reverses its member points."
+                    else "Confirming a refund cancels the service and reverses the checkout points."
                 )
                 AppText(
                     "Services already started or prepared cannot be refunded here.",
@@ -350,6 +362,7 @@ fun AppDialogs(vm: AppViewModel) {
                 }
             }
         "form" -> EditorDialog(vm)
+        "competitionEntries" -> CompetitionEntriesDialog(vm)
         "logout",
         "cancelBooking",
         "end",
@@ -366,6 +379,7 @@ fun AppDialogs(vm: AppViewModel) {
                     else -> "Confirm cash received"
                 },
                 vm,
+                onClose = closePayment,
             ) {
                 if (dialog == "pay" || dialog == "extendPaid") {
                     if (dialog == "extendPaid")
@@ -457,9 +471,8 @@ fun AppDialogs(vm: AppViewModel) {
                                         "id" to vm.field("paymentId"),
                                         "expected_total" to vm.paymentQuote.optInt("total"),
                                     ),
-                                ) {
-                                    vm.set("dialog", "")
-                                }
+                                    onSuccess = closePayment,
+                                )
                         }
                     },
                     enabled =

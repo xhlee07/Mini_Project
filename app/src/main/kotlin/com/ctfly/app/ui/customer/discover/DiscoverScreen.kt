@@ -89,23 +89,25 @@ fun DiscoverScreen(vm: AppViewModel) {
                 Stat("4", "Ways to unwind", Violet, Modifier.weight(1f))
             }
         }
-        item { SectionTitle("Your next move", "Everything for a great session") }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SurfaceCard(
-                    Modifier.weight(1f).clickable {
-                        vm.set("playKind", "Pool")
-                        vm.set("page", "Play")
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionTitle("Your next move", "Everything for a great session")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SurfaceCard(
+                        Modifier.weight(1f).clickable {
+                            vm.set("playKind", "Pool")
+                            vm.set("page", "Play")
+                        }
+                    ) {
+                        AppIcon(Icons.Outlined.SportsEsports, null, tint = Violet)
+                        AppText("Beyond the PC", fontWeight = FontWeight.Bold)
+                        AppText("Pool, snooker & more", color = Muted, fontSize = 12.sp)
                     }
-                ) {
-                    AppIcon(Icons.Outlined.SportsEsports, null, tint = Violet)
-                    AppText("Beyond the PC", fontWeight = FontWeight.Bold)
-                    AppText("Pool, snooker & more", color = Muted, fontSize = 12.sp)
-                }
-                SurfaceCard(Modifier.weight(1f).clickable { vm.set("page", "Café") }) {
-                    AppIcon(Icons.Outlined.LocalCafe, null, tint = Orange)
-                    AppText("Fuel your play", fontWeight = FontWeight.Bold)
-                    AppText("Bites & cold drinks", color = Muted, fontSize = 12.sp)
+                    SurfaceCard(Modifier.weight(1f).clickable { vm.set("page", "Café") }) {
+                        AppIcon(Icons.Outlined.LocalCafe, null, tint = Orange)
+                        AppText("Fuel your play", fontWeight = FontWeight.Bold)
+                        AppText("Bites & cold drinks", color = Muted, fontSize = 12.sp)
+                    }
                 }
             }
         }

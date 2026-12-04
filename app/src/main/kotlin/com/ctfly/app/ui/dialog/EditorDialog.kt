@@ -27,6 +27,7 @@ import com.ctfly.app.database.remote.text
 import com.ctfly.app.domain.CafeZone
 import com.ctfly.app.domain.VenueDirectory
 import com.ctfly.app.domain.moneyInputSen
+import com.ctfly.app.domain.parseFormTimestamp
 import com.ctfly.app.domain.validateFormFields
 import com.ctfly.app.state.AppViewModel
 import com.ctfly.app.ui.admin.events.PosterPicker
@@ -78,6 +79,10 @@ fun choices(vararg values: String) = values.map { it to it }
 fun EditorDialog(vm: AppViewModel) {
     val type = vm.field("formType")
     val current = runCatching { JSONObject(vm.field("formData", "{}")) }.getOrDefault(JSONObject())
+    val originalDates = if (type == "save_event") {
+        val original = JSONObject(vm.field("formOriginalDates", "{}"))
+        original.keys().asSequence().associateWith { original.text(it) }
+    } else emptyMap()
     val staff =
         vm.rows("people")
             .filter { it.text("role") in listOf("staff", "admin") }
@@ -202,7 +207,7 @@ fun EditorDialog(vm: AppViewModel) {
                         "Status",
                         "select",
                         choices("Draft", "Open", "Cancelled"),
-                        "Draft",
+                        "Open",
                     ),
                 )
             "save_promotion" ->
@@ -377,6 +382,15 @@ fun EditorDialog(vm: AppViewModel) {
             "select" -> f.default.ifBlank { f.options.firstOrNull()?.first.orEmpty() }
             else -> f.default
         }
+    fun fieldValue(f: FormField): String {
+        if (f.kind != "datetime") return current.text(f.key, default(f))
+        val stored = current.text(f.key)
+        val value =
+            if (f.key == "registration_closes_at" && stored.isBlank())
+                current.text("starts_at").ifBlank { default(f) }
+            else stored.ifBlank { default(f) }
+        return parseFormTimestamp(value)?.toString() ?: value
+    }
     fun update(key: String, value: String) {
         vm.set("formData", JSONObject(current.toString()).put(key, value).toString())
     }
@@ -390,15 +404,17 @@ fun EditorDialog(vm: AppViewModel) {
     ) {
         if (type == "save_event") PosterPicker(vm, current.text("poster_url"))
         fields.forEach { f ->
-            val value = current.text(f.key, default(f))
+            val value = fieldValue(f)
             when (f.kind) {
-                "select" -> Select(f.label, value, f.options, { update(f.key, it) })
+                "select" -> {
+                    Select(f.label, value, f.options, { update(f.key, it) })
+                    if (type == "save_event" && f.key == "status")
+                        AppText("Open competitions are visible to customers.", fontSize = 12.sp)
+                }
                 "date" -> DateFields(f.label, value, { update(f.key, it) })
                 "time" -> TimeFields(f.label, value, { update(f.key, it) })
                 "datetime" -> {
-                    val dt =
-                        runCatching { ZonedDateTime.parse(value).withZoneSameInstant(CafeZone) }
-                            .getOrDefault(initialTime)
+                    val dt = parseFormTimestamp(value)?.atZone(CafeZone) ?: initialTime
                     DateFields(
                         "${f.label} · Malaysia time",
                         dt.toLocalDate().toString(),
@@ -440,12 +456,13 @@ fun EditorDialog(vm: AppViewModel) {
         Button(
             onClick = {
                 val payload = JSONObject(current.toString())
-                fields.forEach { f -> if (!payload.has(f.key)) payload.put(f.key, default(f)) }
+                fields.forEach { f -> payload.put(f.key, fieldValue(f)) }
                 val errors =
                     validateFormFields(
                         type,
                         fields.associate { it.key to payload.text(it.key) },
                         fields,
+                        originalDates = originalDates,
                     )
                 if (errors.isNotEmpty()) vm.invalid(errors.joinToString("\n"))
                 else {

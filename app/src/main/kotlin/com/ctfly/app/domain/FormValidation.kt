@@ -4,6 +4,14 @@ import com.ctfly.app.ui.dialog.FormField
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.OffsetDateTime
+
+fun parseFormTimestamp(value: String?): Instant? {
+    val text = value?.trim()?.replace(' ', 'T') ?: return null
+    val timestamp = if (text.contains('T') && text.takeLast(3).matches(Regex("[+-]\\d{2}")))
+        "${text}:00" else text
+    return runCatching { OffsetDateTime.parse(timestamp).toInstant() }.getOrNull()
+}
 
 fun bookingInputError(
     date: String,
@@ -42,6 +50,8 @@ fun validateFormFields(
     type: String,
     values: Map<String, String>,
     fields: List<FormField>,
+    originalDates: Map<String, String> = emptyMap(),
+    now: Instant = Instant.now(),
 ): List<String> = buildList {
     for (f in fields) {
         val v = values[f.key].orEmpty().trim()
@@ -76,7 +86,7 @@ fun validateFormFields(
             add("${f.label}: choose a valid date.")
         if (f.kind == "time" && runCatching { LocalTime.parse(v) }.isFailure)
             add("${f.label}: choose a valid hour and minute.")
-        if (f.kind == "datetime" && runCatching { Instant.parse(v) }.isFailure)
+        if (f.kind == "datetime" && parseFormTimestamp(v) == null)
             add("${f.label}: choose a valid date and time.")
         if (
             f.kind in listOf("text", "multiline") &&
@@ -87,19 +97,23 @@ fun validateFormFields(
             add("${f.label}: this entry is too long.")
     }
     if (type in listOf("save_event", "schedule", "save_promotion")) {
-        val start = runCatching { Instant.parse(values["starts_at"]) }.getOrNull()
-        val end = runCatching { Instant.parse(values["ends_at"]) }.getOrNull()
+        val start = parseFormTimestamp(values["starts_at"])
+        val end = parseFormTimestamp(values["ends_at"])
         if (start != null && end != null && end <= start)
             add("End time must be later than start time.")
-        if (type != "save_promotion" && start != null && start <= Instant.now())
+        if (type != "save_promotion" && start != null && start <= now &&
+            start != parseFormTimestamp(originalDates["starts_at"]))
             add("Start date / time must be in the future.")
-        if (type == "save_promotion" && end != null && end <= Instant.now())
+        if (type == "save_promotion" && end != null && end <= now)
             add("Expiry date / time must be in the future.")
-        val close = runCatching { Instant.parse(values["registration_closes_at"]) }.getOrNull()
+        val close = parseFormTimestamp(values["registration_closes_at"])
+        val originalClose =
+            parseFormTimestamp(originalDates["registration_closes_at"])
+                ?: parseFormTimestamp(originalDates["starts_at"])
         if (
             type == "save_event" &&
                 close != null &&
-                (close <= Instant.now() || (start != null && close > start))
+                ((close <= now && close != originalClose) || (start != null && close > start))
         )
             add(
                 "Registration closing date / time must be in the future and no later than the start."

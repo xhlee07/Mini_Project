@@ -34,9 +34,14 @@ import java.time.ZonedDateTime
 import org.json.JSONObject
 
 @Composable
-fun DialogFrame(title: String, vm: AppViewModel, content: @Composable ColumnScope.() -> Unit) {
+fun DialogFrame(
+    title: String,
+    vm: AppViewModel,
+    onClose: () -> Unit = { vm.set("dialog", "") },
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Dialog(
-        onDismissRequest = { if (!vm.busy) vm.set("dialog", "") },
+        onDismissRequest = { if (!vm.busy) onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         val dialogHeight =
@@ -65,7 +70,7 @@ fun DialogFrame(title: String, vm: AppViewModel, content: @Composable ColumnScop
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { vm.set("dialog", "") }, enabled = !vm.busy) {
+                    IconButton(onClick = onClose, enabled = !vm.busy) {
                         AppIcon(Icons.Outlined.Close, "Close dialog")
                     }
                 }

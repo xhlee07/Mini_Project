@@ -16,10 +16,8 @@ import com.ctfly.app.database.remote.bookingId
 import com.ctfly.app.database.remote.obj
 import com.ctfly.app.database.remote.resourceId
 import com.ctfly.app.database.remote.rows
-import com.ctfly.app.database.remote.eventId
 import com.ctfly.app.database.remote.orderId
 import com.ctfly.app.database.remote.redeemId
-import com.ctfly.app.database.remote.registrationId
 import com.ctfly.app.database.remote.text
 import com.ctfly.app.domain.dateLabel
 import com.ctfly.app.domain.money
@@ -40,7 +38,8 @@ import com.ctfly.app.ui.staff.common.openForm
 @Composable
 fun OperationsScreen(vm: AppViewModel) {
     val context = LocalContext.current
-    val tab = vm.field("opsTab", "Sessions")
+    val tabs = listOf("Sessions", "Orders", "Rewards")
+    val tab = vm.field("opsTab").takeIf { it in tabs } ?: "Sessions"
     LazyColumn(
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -104,7 +103,7 @@ fun OperationsScreen(vm: AppViewModel) {
             }
         }
         item {
-            FilterRow(listOf("Sessions", "Orders", "Entries", "Rewards"), tab) {
+            FilterRow(tabs, tab) {
                 vm.set("opsTab", it)
             }
         }
@@ -236,29 +235,6 @@ fun OperationsScreen(vm: AppViewModel) {
                                 )
                             }
                         }
-                    }
-                }
-            "Entries" ->
-                items(vm.rows("registrations").filter { it.text("status") == "Registered" }) { r ->
-                    SurfaceCard {
-                        AppText(r.text("team"), fontWeight = FontWeight.Bold)
-                        AppText(
-                            vm.rows("events")
-                                .find { it.eventId() == r.text("event_id") }
-                                ?.text("name") ?: "Event",
-                            color = Muted,
-                        )
-                        if (!r.optBoolean("paid"))
-                            TextButton(
-                                onClick = {
-                                    vm.set("paymentKind", "Event")
-                                    vm.set("paymentId", r.registrationId())
-                                    vm.set("dialog", "pay")
-                                }
-                            ) {
-                                AppText("Collect ${money(r.optInt("fee"))}")
-                            }
-                        else Chip("Paid", Aqua)
                     }
                 }
             else ->

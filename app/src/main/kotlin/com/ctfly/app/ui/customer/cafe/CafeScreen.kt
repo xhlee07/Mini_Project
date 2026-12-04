@@ -33,6 +33,7 @@ import com.ctfly.app.ui.common.Aqua
 import com.ctfly.app.ui.common.EmptyState
 import com.ctfly.app.ui.common.Eyebrow
 import com.ctfly.app.ui.common.FilterRow
+import com.ctfly.app.ui.common.Ink
 import com.ctfly.app.ui.common.Input
 import com.ctfly.app.ui.common.Lime
 import com.ctfly.app.ui.common.Muted
@@ -71,11 +72,14 @@ fun CafeScreen(vm: AppViewModel) {
                         it.categoryId() == p.text("category_id") && it.text("name") == category
                     })
         }
-    Column(Modifier.fillMaxSize()) {
+    val quantity = vm.cart().values.sum()
+    Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns =
                 GridCells.Adaptive(if (LocalDensity.current.fontScale > 1.3f) 190.dp else 148.dp),
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.fillMaxSize()
+                .padding(bottom = if (quantity > 0) 68.dp else 0.dp)
+                ,
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -161,70 +165,21 @@ fun CafeScreen(vm: AppViewModel) {
                     EmptyState("Nothing here yet", "Try another search or category.")
                 }
         }
-        CafePaymentBar(vm)
-    }
-}
-
-@Composable
-private fun CafePaymentBar(vm: AppViewModel) {
-    val cart = vm.cart()
-    val quantity = cart.values.sum()
-    val total =
-        cart.entries.sumOf { (id, qty) ->
-            (vm.rows("products").find { it.productId() == id }?.optInt("price") ?: 0) * qty
-        }
-    val activeOrders =
-        vm.confirmedCafeOrders().count {
-            it.text("status") in listOf("Pending", "Preparing", "Ready")
-        }
-    if (quantity == 0 && activeOrders == 0) return
-    Surface(color = Panel, tonalElevation = 4.dp, shadowElevation = 8.dp) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-            val stacked = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.3f
-            val summary: @Composable () -> Unit = {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    AppText(
-                        if (quantity > 0) money(total) else "Your café orders",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                    )
-                    AppText(
-                        if (quantity > 0) "$quantity item(s) in your order"
-                        else "$activeOrders order(s) in progress",
-                        fontSize = 12.sp,
-                        color = Muted,
-                    )
+        if (quantity > 0) {
+            SmallFloatingActionButton(
+                onClick = { if (!vm.busy) vm.set("dialog", "cart") },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                containerColor = Lime,
+                contentColor = Ink,
+            ) {
+                BadgedBox(
+                    badge = { Badge { AppText(quantity.toString()) } },
+                    modifier = Modifier.padding(8.dp),
+                ) {
+                    AppIcon(Icons.Outlined.ShoppingCart, "Review & pay")
                 }
             }
-            val action: @Composable (Modifier) -> Unit = { modifier ->
-                Button(
-                    onClick = {
-                        if (quantity > 0) vm.set("dialog", "cart") else vm.openCafeOrders()
-                    },
-                    enabled = !vm.busy,
-                    modifier = modifier.heightIn(min = 48.dp),
-                ) {
-                    AppIcon(
-                        if (quantity > 0) Icons.Outlined.Payments else Icons.Outlined.ReceiptLong,
-                        null,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    AppText(if (quantity > 0) "Review & pay" else "View orders")
-                }
-            }
-            if (stacked)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    summary()
-                    action(Modifier.fillMaxWidth())
-                }
-            else
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Box(Modifier.weight(1f)) { summary() }
-                    action(Modifier)
-                }
         }
     }
 }

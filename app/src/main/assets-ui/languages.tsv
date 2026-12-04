@@ -588,7 +588,18 @@ Confirming a refund cancels the service and reverses the checkout points.	Penges
 Services already started or prepared cannot be refunded here.	Perkhidmatan yang telah bermula atau disediakan tidak boleh dibayar balik di sini.
 Confirm refund	Sahkan bayaran balik
 Online checkout activity	Aktiviti pembayaran dalam talian
-Checkout points are recorded separately from member rewards.	Mata pembayaran direkodkan secara berasingan daripada ganjaran ahli.
+Earn 1 member point per RM1 on online bookings and counter payments.	Dapat 1 mata ahli bagi setiap RM1 untuk tempahan dalam talian dan bayaran di kaunter.
+Member points earned: %s	Mata ahli diperoleh: %s
+Member points on confirmation: %s	Mata ahli selepas pengesahan: %s
+Confirming a refund cancels the booking and reverses its member points.	Pengesahan bayaran balik membatalkan tempahan dan menarik balik mata ahlinya.
+Online booking payment	Bayaran tempahan dalam talian
+Refunded online booking payment	Bayaran balik tempahan dalam talian
+No teams registered yet.	Belum ada pasukan yang mendaftar.
+View competitions	Lihat pertandingan
+Open competitions are visible to customers.	Pertandingan terbuka boleh dilihat oleh pelanggan.
+Registration closed	Pendaftaran ditutup
+Continue to checkout after registering.	Teruskan ke pembayaran selepas mendaftar.
+Entry fee payable at the counter.	Yuran penyertaan boleh dibayar di kaunter.
 Processing	Sedang diproses
 Succeeded	Berjaya
 Failed	Gagal

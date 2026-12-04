@@ -394,16 +394,16 @@ class StaffHistoryStateTest {
     }
 
     @Test
-    fun cafeBarOnlyWithCartOrActiveOrder() {
+    fun cafeCartButtonAppearsOnlyWithCartItems() {
         Assume.assumeFalse(BuildConfig.STAFF_APP)
         launch(1100, 760)
         change { it.set("page", "Café") }
         compose.onNodeWithText("Your café orders").assertDoesNotExist()
-        compose.onNodeWithText("Review & pay").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Review & pay").assertDoesNotExist()
         change { it.cartChange("1", 1) }
-        compose.onNodeWithText("Review & pay").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Review & pay").assertIsDisplayed()
         change { it.cartChange("1", -1) }
-        compose.onNodeWithText("Review & pay").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Review & pay").assertDoesNotExist()
         fixture.put(
             "orders",
             JSONArray()
@@ -416,16 +416,16 @@ class StaffHistoryStateTest {
                     )
                 ),
         )
-        change { it.refresh() }
-        compose.waitUntil(5000) {
-            compose.onAllNodesWithText("View orders").fetchSemanticsNodes().isNotEmpty()
+        var vm: AppViewModel? = null
+        change {
+            vm = it
+            it.refresh()
         }
-        compose.onNodeWithText("View orders").assertIsDisplayed()
-        fixture.rows("orders").first().put("status", "Received")
-        change { it.refresh() }
         compose.waitUntil(5000) {
-            compose.onAllNodesWithText("View orders").fetchSemanticsNodes().isEmpty()
+            vm?.rows("orders")?.any { it.text("id") == "active-order" } == true
         }
+        compose.onNodeWithText("View orders").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Review & pay").assertDoesNotExist()
         capture("tablet-cafe-no-bottom-bar")
     }
 

@@ -91,7 +91,7 @@ fun ClubScreen(vm: AppViewModel) {
                     fontSize = 12.sp,
                 )
                 AppText(
-                    "Earn 1 point per RM 1 paid. Tier upgrades apply to the next payment.",
+                    "Earn 1 member point per RM1 on online bookings and counter payments.",
                     fontSize = 11.sp,
                     color = Muted,
                 )
@@ -124,7 +124,6 @@ fun ClubScreen(vm: AppViewModel) {
                         color = Muted,
                         localize = false,
                     )
-                    AppText("Checkout points are recorded separately from member rewards.", color = Muted)
                 }
             }
         item { SectionTitle("Good things, earned.", "Exchange points for club favourites") }

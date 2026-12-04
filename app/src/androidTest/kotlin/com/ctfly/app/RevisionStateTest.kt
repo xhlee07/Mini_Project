@@ -10,11 +10,13 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ctfly.app.database.local.SessionVault
 import com.ctfly.app.database.remote.ClubGateway
+import com.ctfly.app.database.remote.eventId
 import com.ctfly.app.database.remote.obj
 import com.ctfly.app.database.remote.resourceId
 import com.ctfly.app.database.remote.rows
 import com.ctfly.app.database.remote.supabase.CtflyApi
 import com.ctfly.app.database.remote.text
+import com.ctfly.app.domain.venueDay
 import com.ctfly.app.state.AppViewModel
 import com.ctfly.app.ui.payment.receipt.createReceiptPdf
 import com.ctfly.app.ui.payment.receipt.receiptLines
@@ -96,6 +98,25 @@ class RevisionStateTest {
         compose.onNodeWithText("Total uses").performScrollTo().assertIsDisplayed()
         capture("staff-promo-code-editor")
     }
+    @Test
+    fun staffOpensEntriesFromTheMatchingCompetition() {
+        Assume.assumeTrue(BuildConfig.STAFF_APP)
+        launch()
+        change { it.set("page", "Operations") }
+        compose.onNodeWithText("Entries").assertDoesNotExist()
+        change { vm ->
+            val event = vm.rows("events").first { it.eventId() == "1" }
+            vm.set("eventHistoryDay", venueDay(event.text("starts_at")).toString())
+            vm.set("page", "Events")
+        }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Entries"))
+        compose.onNodeWithText("Entries").performClick()
+        compose.onNodeWithText("Lime Legends").assertIsDisplayed()
+        compose.onNodeWithText("Neon Knights").assertIsDisplayed()
+        compose.onNodeWithText("Payment Test Retry").assertDoesNotExist()
+        capture("staff-competition-entries")
+    }
+
     @Test fun nativeReceiptPdfRendersUnicodeAndContainsFullSessionDetails() {
         launch()
         val bill=obj("id" to "demo-2026-001","kind" to "Booking","status" to "Paid","created_at" to "2026-10-11T02:35:00Z","environment" to "test","method" to "Test TNG","payment_reference" to "TEST-DEMO-RECEIPT","subtotal" to 1200,"discount" to 300,"total" to 900,"points" to 9,"details" to obj("customer_name" to "Student Άννα","activity" to "Racing simulator","resource" to "VIP Racing Simulator 01","zone" to "VIP","starts_at" to "2026-10-12T04:00:00Z","ends_at" to "2026-10-12T05:30:00Z","duration_minutes" to 90,"players" to 1,"hourly_rate" to 800,"promo_code" to "SCHOOL25"))

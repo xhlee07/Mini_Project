@@ -136,7 +136,8 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
             notify("Checkout is unavailable. Refresh and try again.")
             return
         }
-        set("checkoutReturn", if (crew) "Transactions" else "Bookings")
+        if (field("page") != "Checkout")
+            set("checkoutReturn", field("page", if (crew) "Transactions" else "Discover"))
         set("checkoutKind", kind)
         set("checkoutSource", id)
         set("checkoutPayment", "")
@@ -157,7 +158,8 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         checkoutError = ""
         message = ""
         clearValidationError()
-        set("checkoutReturn", if (crew) "Transactions" else "Bookings")
+        if (field("page") != "Checkout")
+            set("checkoutReturn", field("page", if (crew) "Transactions" else "Bookings"))
         set("checkoutKind", payment.text("kind"))
         set("checkoutSource", payment.text("source_id"))
         set("checkoutPayment", payment.paymentId())
@@ -283,11 +285,25 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         checkoutQuote = JSONObject()
         checkoutError = ""
         clearValidationError()
-        val cafe = !crew && field("checkoutKind") == "Order"
-        val destination = if (cafe) "Bookings" else field("checkoutReturn", "Bookings")
-        if (cafe) set("bookingTab", "Orders")
+        val kind = field("checkoutKind")
+        val origin = field("checkoutReturn", if (crew) "Transactions" else "Discover")
+        val settled =
+            !cancelled && currentCheckoutPayment().text("status") in listOf("Succeeded", "Refunded")
+        val destination =
+            when {
+                !crew && kind == "Order" && !cancelled -> {
+                    set("bookingTab", "Orders")
+                    "Bookings"
+                }
+                !crew && settled && origin != "Bookings" -> {
+                    if (kind == "Booking") set("bookingTab", "Spaces")
+                    "Bookings"
+                }
+                else -> origin
+            }
         if (cancelled) message = "Order cancelled. Place a new order when you're ready."
         listOf(
+                "checkoutReturn",
                 "checkoutSource",
                 "checkoutKind",
                 "checkoutPayment",
@@ -1192,8 +1208,6 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         ) {
             set("cart", "{}")
             set("dialog", "")
-            set("page", "Bookings")
-            set("bookingTab", "Orders")
         }
     }
 }
