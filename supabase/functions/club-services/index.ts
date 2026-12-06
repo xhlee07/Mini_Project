@@ -76,6 +76,20 @@ async function recoveryMail(body:{email?:unknown}){
  try{await sendMessage(email,subject,html,text);}catch{return json({message:'The recovery email could not be sent. Try again.'},502);}
  return json({message:'If an account exists, a recovery code has been sent to that email.'});
 }
+async function verificationMail(body:{email?:unknown}){
+ const email=String(body.email??'').trim().toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({message:'Enter a valid email address.'},400);
+ if(!mailReady())return json({message:'Email delivery is not configured.'},503);
+ const issued=await rpc('ctfly_issue_signup',{p_email:email},admin) as {status?:string;code?:string};
+ if(issued.status!=='issued')return json({message:'If this address is waiting for verification, a code has been sent.'});
+ const code=String(issued.code??'');
+ if(!/^\d{6}$/.test(code))return json({message:'The verification email could not be sent. Try again.'},502);
+ const subject='Your CTFLY verification code';
+ const text='Your CTFLY verification code is '+code+'. It expires in 15 minutes. Enter it in the app to finish creating your account.';
+ const html='<p>Your CTFLY verification code is <strong style="font-size:22px;letter-spacing:4px">'+code+'</strong>.</p><p>It expires in 15 minutes. Enter it in the app to finish creating your account.</p>';
+ try{await sendMessage(email,subject,html,text);}catch{return json({message:'The verification email could not be sent. Try again.'},502);}
+ return json({message:'If this address is waiting for verification, a code has been sent.'});
+}
 Deno.serve(async req=>{
  if(req.method!=='POST')return json({message:'POST required'},405);
  try{
@@ -84,6 +98,7 @@ Deno.serve(async req=>{
   if(Number(req.headers.get('Content-Length')||0)>6000000)return json({message:'Image exceeds 4 MB'},413);
   const body=await req.json();
   if(body.operation==='recovery')return await recoveryMail(body);
+  if(body.operation==='verification')return await verificationMail(body);
   const session=req.headers.get('X-CTFLY-Session')??'';if(!session)return json({message:'Sign in required'},401);
   let user:{id?:string};
   try{user=await rpc('ctfly_session_profile',{},anon,session);}catch{return json({message:'Sign in required'},401);}

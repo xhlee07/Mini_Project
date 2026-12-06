@@ -300,10 +300,14 @@ class CtflyApi(
             )
 
     override suspend fun resend(email: String): String =
-        request("/rest/v1/rpc/ctfly_resend", obj("p_email" to email.trim())).text(
-            "message",
-            "A new code was requested.",
-        )
+        request(
+                "/functions/v1/club-services",
+                obj("operation" to "verification", "email" to email.trim()),
+            )
+            .text(
+                "message",
+                "If this address is waiting for verification, a code has been sent.",
+            )
 
     override suspend fun verify(email: String, code: String, type: String) =
         authMutex.withLock {

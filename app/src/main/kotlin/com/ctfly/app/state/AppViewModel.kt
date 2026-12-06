@@ -958,7 +958,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                 else {
                     set("authMode", "verify")
                     set("verifyType", "signup")
-                    message = "Check your email for your verification code."
+                    message = api.resend(email)
                 }
             }
             "forgot" -> {

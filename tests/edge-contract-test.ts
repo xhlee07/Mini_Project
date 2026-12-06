@@ -8,7 +8,7 @@ Deno.env.set('SUPABASE_SECRET_KEYS',JSON.stringify({default:'sb_secret_fixture'}
 Deno.env.set('SUPABASE_PUBLISHABLE_KEYS',JSON.stringify({default:'sb_publishable_fixture'}));
 let uploaded=false;let recipientArgument=false;
 let mailConfigured=false;let sentMail:Record<string,any>|undefined;
-let recoveryCalls=0;
+let recoveryCalls=0;let signupCalls=0;
 const mailResults:Record<string,string>[]=[];
 let failPdf=false;
 globalThis.fetch=async (input:RequestInfo|URL,init?:RequestInit)=>{
@@ -17,6 +17,7 @@ globalThis.fetch=async (input:RequestInfo|URL,init?:RequestInit)=>{
  if(url.endsWith('/ctfly_snapshot'))return Response.json({profile:{role:headers.get('X-CTFLY-Session')==='customer'?'customer':'staff',active:true}});
  if(url.includes('/storage/v1/object/')){if(headers.get('apikey')!=='sb_secret_fixture'||headers.has('Authorization'))throw Error('Storage service key handling incorrect');uploaded=true;return Response.json({});}
  if(url.endsWith('/ctfly_issue_recovery')){const b=JSON.parse(String(init?.body));if(headers.get('apikey')!=='sb_secret_fixture')return Response.json({message:'Not allowed'},{status:401});recoveryCalls++;return Response.json(b.p_email==='member@example.com'?{status:'issued',code:'654321'}:{status:'absent'});}
+ if(url.endsWith('/ctfly_issue_signup')){const b=JSON.parse(String(init?.body));if(headers.get('apikey')!=='sb_secret_fixture')return Response.json({message:'Not allowed'},{status:401});signupCalls++;return Response.json(b.p_email==='new@example.com'?{status:'issued',code:'112233'}:{status:'absent'});}
  if(url.endsWith('/ctfly_receipt_worker')){const b=JSON.parse(String(init?.body));if(b.p_secret!=='private-fixture-secret')return Response.json({message:'Worker authentication failed'},{status:400});recipientArgument=Boolean(b.p_data.email);if(b.p_operation==='claim')return Response.json([{email:'member@example.com',bill:{id:'fixture-bill-1',kind:'Booking',created_at:'2026-10-14T02:00:00Z',status:'Paid',environment:'test',method:'Test TNG',subtotal:1200,discount:0,total:1200,points:12,details:{activity:'PC',duration_minutes:120,customer_name:failPdf?'Άννα':'Customer'}}}]);if(b.p_operation==='result')mailResults.push(b.p_data);return Response.json({configured:mailConfigured});}
  if(url.startsWith('https://raw.githubusercontent.com/')&&failPdf)return new Response('Font unavailable',{status:503});
  if(url==='https://api.resend.com/emails'){sentMail=JSON.parse(String(init?.body));return Response.json({id:'mock-mail-id'});}
@@ -36,6 +37,9 @@ check(invalidRecovery.status===400,'Recovery rejects an invalid email');
 const unconfigured=await call({operation:'recovery',email:'member@example.com'});
 const unconfiguredBody=await unconfigured.json();
 check(unconfigured.status===503&&unconfiguredBody.message==='Email delivery is not configured.'&&!JSON.stringify(unconfiguredBody).includes('654321')&&recoveryCalls===0,'Recovery does not reveal a code when mail is not configured');
+const unconfiguredSignup=await call({operation:'verification',email:'new@example.com'});
+const unconfiguredSignupBody=await unconfiguredSignup.json();
+check(unconfiguredSignup.status===503&&unconfiguredSignupBody.message==='Email delivery is not configured.'&&!JSON.stringify(unconfiguredSignupBody).includes('112233')&&signupCalls===0,'Signup verification does not reveal a code when mail is not configured');
 check((await call({operation:'dispatch'},{'X-Receipt-Worker':'wrong'})).status===403,'Wrong worker secret denied');
 const mail=await call({operation:'dispatch',email:'somebody@example.com'},{'X-Receipt-Worker':'private-fixture-secret'});const state=await mail.json();check(mail.status===200&&state.configured===false&&state.processed===0&&!recipientArgument,'No mail before configuration and no caller-supplied recipient');
 mailConfigured=true;Deno.env.set('RESEND_API_KEY','mock-only');Deno.env.set('RECEIPT_FROM','CTFLY <cafe@example.com>');
@@ -48,6 +52,16 @@ const sentBody=await sent.json();
 check(sent.status===200&&sentBody.message==='If an account exists, a recovery code has been sent to that email.'&&!JSON.stringify(sentBody).includes('654321'),'Recovery response hides the code');
 check(sentMail?.to?.[0]==='member@example.com'&&sentMail?.subject==='Your CTFLY recovery code'&&String(sentMail?.text).includes('654321')&&!sentMail?.html.includes('cid:ctfly-logo'),'Recovery code is emailed to the registered address');
 sentMail=undefined;
+const invalidSignup=await call({operation:'verification',email:'not-an-email'});
+check(invalidSignup.status===400,'Signup verification rejects an invalid email');
+const absentSignup=await call({operation:'verification',email:'member@example.com'});
+const absentSignupBody=await absentSignup.json();
+check(absentSignup.status===200&&!('code' in absentSignupBody)&&!sentMail&&absentSignupBody.message==='If this address is waiting for verification, a code has been sent.','Confirmed or unknown address gets the same notice and no email');
+const sentSignup=await call({operation:'verification',email:'New@Example.com'});
+const sentSignupBody=await sentSignup.json();
+check(sentSignup.status===200&&sentSignupBody.message==='If this address is waiting for verification, a code has been sent.'&&!JSON.stringify(sentSignupBody).includes('112233'),'Signup verification response hides the code');
+check(sentMail?.to?.[0]==='new@example.com'&&sentMail?.subject==='Your CTFLY verification code'&&String(sentMail?.text).includes('112233'),'Signup verification code is emailed to the new address');
+sentMail=undefined;
 const delivered=await call({operation:'dispatch',email:'attacker@example.com'},{'X-Receipt-Worker':'private-fixture-secret'});
 check((await delivered.json()).processed===1&&mailResults.at(-1)?.status==='Sent','Configured worker records successful delivery');
 check(sentMail?.to[0]==='member@example.com'&&!recipientArgument,'Receipt recipient comes from the server-owned job');
@@ -58,4 +72,4 @@ sentMail=undefined;mailResults.length=0;failPdf=true;
 const failedPdf=await call({operation:'dispatch'},{'X-Receipt-Worker':'private-fixture-secret'});
 check((await failedPdf.json()).processed===0&&mailResults.at(-1)?.status==='Failed'&&!sentMail,'PDF generation failure remains retryable and never sends a receipt without its PDF');
 Deno.serve=originalServe;
-console.log('PASS: Edge contracts including recipient ownership, full branded receipt, inline logo, PDF attachment, retryable PDF failure, and recovery email. No external network or email.');
+console.log('PASS: Edge contracts including recipient ownership, full branded receipt, inline logo, PDF attachment, retryable PDF failure, recovery email, and signup verification email. No external network or email.');
