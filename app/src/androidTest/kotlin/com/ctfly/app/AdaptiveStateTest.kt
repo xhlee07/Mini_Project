@@ -625,13 +625,34 @@ class AdaptiveStateTest {
     @Test
     fun managerPagesRenderWithData() {
         launch("admin")
+        compose.onNodeWithText("MANAGER CONSOLE").assertExists()
+        for (adminNav in listOf("Spaces", "Inventory", "Events", "Staff", "Modules")) {
+            compose.onAllNodesWithText(adminNav).onFirst().assertExists()
+        }
+        for (staffOnly in listOf("Operations", "My shifts", "Handover", "Equipment")) {
+            compose.onNodeWithText(staffOnly).assertDoesNotExist()
+        }
+        compose.onNodeWithContentDescription("Transactions").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Customer feedback").assertDoesNotExist()
         for (tab in
-            listOf("Spaces", "Inventory", "Events", "Staff", "Members", "Rewards", "Reports")) {
+            listOf(
+                "Spaces",
+                "Inventory",
+                "Events",
+                "Staff",
+                "Modules",
+                "Members",
+                "Rewards",
+                "Reports",
+            )) {
             change {
-                it.set("page", "Manage")
                 it.set("manageTab", tab)
             }
             capture("manager-${tab.lowercase()}")
         }
+        change { it.set("page", "Settings") }
+        compose.onNodeWithText("Staff security").assertDoesNotExist()
+        compose.onNodeWithText("Registered devices").assertDoesNotExist()
+        compose.onNodeWithText("Open feedback inbox").assertDoesNotExist()
     }
 }

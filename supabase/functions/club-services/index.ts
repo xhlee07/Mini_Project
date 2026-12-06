@@ -62,6 +62,48 @@ async function sendMessage(to:string,subject:string,html:string,text:string){
   if(!result.accepted?.length)throw Error('Recipient rejected');
  }finally{transport.close();}
 }
+function signupHtml(code:string){
+ return '<div style="background:#0b1013;color:#f4f7f8;font-family:Arial,sans-serif;padding:32px;border-radius:20px"><h2 style="color:#c6f56b">CTFLY · Join the club</h2><p>Enter this code in CTFLY to confirm your email address:</p><p style="font-size:32px;font-weight:bold;letter-spacing:8px">'+code+'</p><p>This code expires in 15 minutes and can only be used once. If you did not request it, you can ignore this email.</p></div>';
+}
+function recoveryHtml(code:string){
+ return '<div style="background:#0b1013;color:#f4f7f8;font-family:Arial,sans-serif;padding:32px;border-radius:20px"><h2 style="color:#c6f56b">CTFLY · Get back in the game</h2><p>Enter this recovery code in CTFLY, then choose a new password:</p><p style="font-size:32px;font-weight:bold;letter-spacing:8px">'+code+'</p><p>This code expires in 15 minutes and can only be used once. If you did not request a password reset, ignore this email.</p></div>';
+}
+async function signupMail(body:{email?:unknown;password?:unknown;name?:unknown;dob?:unknown;phone?:unknown}){
+ const email=String(body.email??'').trim().toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({message:'Enter a valid email address.'},400);
+ if(!mailReady())return json({message:'Email delivery is not configured.'},503);
+ let issued:{status?:string;code?:string};
+ try{
+  issued=await rpc('ctfly_issue_signup',{
+   p_email:email,
+   p_password:String(body.password??''),
+   p_name:String(body.name??''),
+   p_dob:String(body.dob??''),
+   p_phone:String(body.phone??''),
+  },admin) as {status?:string;code?:string};
+ }catch(e){
+  return json({message:e instanceof Error?e.message:'Unable to create account.'},400);
+ }
+ const code=String(issued.code??'');
+ if(issued.status!=='issued'||!/^\d{6}$/.test(code))return json({message:'The verification email could not be sent. Try again.'},502);
+ const subject='CTFLY · Confirm your email';
+ const text='Your CTFLY verification code is '+code+'. Enter it in CTFLY to confirm your email address. It expires in 15 minutes.';
+ try{await sendMessage(email,subject,signupHtml(code),text);}catch{return json({message:'The verification email could not be sent. Try again.'},502);}
+ return json({message:'Check your email for your verification code.'});
+}
+async function resendSignupMail(body:{email?:unknown}){
+ const email=String(body.email??'').trim().toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({message:'Enter a valid email address.'},400);
+ if(!mailReady())return json({message:'Email delivery is not configured.'},503);
+ const issued=await rpc('ctfly_issue_signup_resend',{p_email:email},admin) as {status?:string;code?:string};
+ if(issued.status!=='issued')return json({message:'If an unconfirmed account exists, a new verification code has been sent.'});
+ const code=String(issued.code??'');
+ if(!/^\d{6}$/.test(code))return json({message:'The verification email could not be sent. Try again.'},502);
+ const subject='CTFLY · Confirm your email';
+ const text='Your CTFLY verification code is '+code+'. Enter it in CTFLY to confirm your email address. It expires in 15 minutes.';
+ try{await sendMessage(email,subject,signupHtml(code),text);}catch{return json({message:'The verification email could not be sent. Try again.'},502);}
+ return json({message:'If an unconfirmed account exists, a new verification code has been sent.'});
+}
 async function recoveryMail(body:{email?:unknown}){
  const email=String(body.email??'').trim().toLowerCase();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({message:'Enter a valid email address.'},400);
@@ -72,8 +114,7 @@ async function recoveryMail(body:{email?:unknown}){
  if(!/^\d{6}$/.test(code))return json({message:'The recovery email could not be sent. Try again.'},502);
  const subject='Your CTFLY recovery code';
  const text='Your CTFLY recovery code is '+code+'. It expires in 15 minutes. If you did not ask to reset your password, you can ignore this email.';
- const html='<p>Your CTFLY recovery code is <strong style="font-size:22px;letter-spacing:4px">'+code+'</strong>.</p><p>It expires in 15 minutes. If you did not ask to reset your password, you can ignore this email.</p>';
- try{await sendMessage(email,subject,html,text);}catch{return json({message:'The recovery email could not be sent. Try again.'},502);}
+ try{await sendMessage(email,subject,recoveryHtml(code),text);}catch{return json({message:'The recovery email could not be sent. Try again.'},502);}
  return json({message:'If an account exists, a recovery code has been sent to that email.'});
 }
 Deno.serve(async req=>{
@@ -84,6 +125,8 @@ Deno.serve(async req=>{
   if(Number(req.headers.get('Content-Length')||0)>6000000)return json({message:'Image exceeds 4 MB'},413);
   const body=await req.json();
   if(body.operation==='recovery')return await recoveryMail(body);
+  if(body.operation==='signup')return await signupMail(body);
+  if(body.operation==='resend_signup')return await resendSignupMail(body);
   const session=req.headers.get('X-CTFLY-Session')??'';if(!session)return json({message:'Sign in required'},401);
   let user:{id?:string};
   try{user=await rpc('ctfly_session_profile',{},anon,session);}catch{return json({message:'Sign in required'},401);}

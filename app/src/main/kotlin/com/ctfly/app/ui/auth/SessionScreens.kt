@@ -66,7 +66,7 @@ fun StaffFingerprintSignIn(vm: AppViewModel) {
 
 @Composable
 fun StaffFingerprintOffer(vm: AppViewModel) {
-    if (!vm.offerFingerprint || vm.staffLocked || !vm.hasAccount) return
+    if (!vm.offerFingerprint || vm.staffLocked || !vm.hasAccount || vm.admin) return
     AlertDialog(
         onDismissRequest = { vm.declineFingerprint() },
         icon = { AppIcon(Icons.Outlined.Fingerprint, "Fingerprint") },

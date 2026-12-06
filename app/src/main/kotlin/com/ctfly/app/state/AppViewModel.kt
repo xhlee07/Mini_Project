@@ -137,7 +137,10 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
             return
         }
         if (field("page") != "Checkout")
-            set("checkoutReturn", field("page", if (crew) "Transactions" else "Discover"))
+            set(
+                "checkoutReturn",
+                field("page", if (admin) "Manage" else if (crew) "Transactions" else "Discover"),
+            )
         set("checkoutKind", kind)
         set("checkoutSource", id)
         set("checkoutPayment", "")
@@ -159,7 +162,10 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         message = ""
         clearValidationError()
         if (field("page") != "Checkout")
-            set("checkoutReturn", field("page", if (crew) "Transactions" else "Bookings"))
+            set(
+                "checkoutReturn",
+                field("page", if (admin) "Manage" else if (crew) "Transactions" else "Bookings"),
+            )
         set("checkoutKind", payment.text("kind"))
         set("checkoutSource", payment.text("source_id"))
         set("checkoutPayment", payment.paymentId())
@@ -286,7 +292,11 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         checkoutError = ""
         clearValidationError()
         val kind = field("checkoutKind")
-        val origin = field("checkoutReturn", if (crew) "Transactions" else "Discover")
+        val origin =
+            field(
+                "checkoutReturn",
+                if (admin) "Manage" else if (crew) "Transactions" else "Discover",
+            )
         val settled =
             !cancelled && currentCheckoutPayment().text("status") in listOf("Succeeded", "Refunded")
         val destination =
@@ -474,6 +484,14 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
     val admin
         get() = BuildConfig.STAFF_APP && role == "admin"
 
+    val homePage
+        get() =
+            when {
+                admin -> "Manage"
+                crew -> "Operations"
+                else -> "Discover"
+            }
+
     private fun acceptsRole(actualRole: String?) =
         if (BuildConfig.STAFF_APP) actualRole in listOf("staff", "admin")
         else actualRole == "customer"
@@ -627,7 +645,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
     }
 
     fun showFingerprintSetup() {
-        if (!hasAccount || staffLocked || busy) return
+        if (!hasAccount || staffLocked || busy || admin) return
         set("deviceStaffName", "")
         offerFingerprint = true
     }
@@ -644,7 +662,8 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
     }
 
     fun loadStaffDevices() {
-        if (!BuildConfig.STAFF_APP || !hasAccount || staffLocked || staffDevicesLoading) return
+        if (!BuildConfig.STAFF_APP || !hasAccount || staffLocked || admin || staffDevicesLoading)
+            return
         staffDevicesLoading = true
         val generation = accountGeneration
         viewModelScope.launch {
@@ -662,7 +681,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
     }
 
     fun removeStaffDevice(id: String) = run {
-        require(hasAccount && !staffLocked) { "Please sign in first." }
+        require(hasAccount && !staffLocked && !admin) { "Staff access required." }
         val result = api.staffDevice(obj("operation" to "remove", "device_id" to id))
         if (id == staffBiometrics.deviceId) disableFingerprint()
         acceptStaffDevices(result)
@@ -672,6 +691,10 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         if (busy || biometricRequest != null || !BuildConfig.STAFF_APP) return
         checkStaffSession()
         if (enabling && (!hasAccount || staffLocked)) return
+        if (enabling && admin) {
+            invalid("Admin accounts must sign in with email and password.")
+            return
+        }
         val owner = if (enabling) userId else staffBiometrics.owner
         if (
             !enabling &&
@@ -734,7 +757,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         biometricRequest = null
         if (
             request.generation != accountGeneration ||
-                (request.enabling && (!hasAccount || staffLocked || userId != request.owner))
+                (request.enabling && (!hasAccount || staffLocked || admin || userId != request.owner))
         )
             return
         val proof =
@@ -790,9 +813,15 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         }
     }
 
-    private fun staffPasswordVerified(owner: String) {
+    private fun staffPasswordVerified(owner: String, actualRole: String) {
         staffSession.verified(owner)
         staffLockHandled = false
+        if (actualRole == "admin") {
+            // Clear only an old admin registration; keep an enrolled staff member's fingerprint on this phone.
+            if (staffBiometrics.owner == owner) staffBiometrics.disable()
+            offerFingerprint = false
+            return
+        }
         if (!staffBiometrics.enabled(owner)) staffBiometrics.disable()
         offerFingerprint = staffBiometrics.available() && !staffBiometrics.offered(owner)
     }
@@ -956,6 +985,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                 if (api.signup(email, password, field("name").trim(), dob, field("phone")))
                     finishLogin()
                 else {
+                    set("code", "")
                     set("authMode", "verify")
                     set("verifyType", "signup")
                     message = "Check your email for your verification code."
@@ -995,21 +1025,34 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
             api.localLogout()
             throw IllegalArgumentException(wrongAppMessage)
         }
-        accountGeneration++
         val owner = fresh.optJSONObject("profile")?.profileId().orEmpty()
+        if (BuildConfig.STAFF_APP && !passwordVerified && actualRole != "staff") {
+            api.localLogout()
+            if (staffBiometrics.owner == owner) staffBiometrics.disable()
+            throw IllegalArgumentException("Admin accounts must sign in with email and password.")
+        }
+        accountGeneration++
         staffDevices = emptyList()
         staffDevicesLoaded = false
         staffDevicesLoading = false
         staffDevicesError = ""
         if (BuildConfig.STAFF_APP) {
-            if (passwordVerified) staffPasswordVerified(owner)
+            if (passwordVerified) staffPasswordVerified(owner, actualRole.orEmpty())
             else {
                 staffSession.verified(owner)
                 staffLockHandled = false
                 offerFingerprint = false
             }
         }
-        set("page", if (actualRole in listOf("staff", "admin")) "Operations" else "Discover")
+        if (actualRole == "admin") set("manageTab", "Spaces")
+        set(
+            "page",
+            when (actualRole) {
+                "admin" -> "Manage"
+                "staff" -> "Operations"
+                else -> "Discover"
+            },
+        )
         acceptSnapshot(fresh)
         hasAccount = true
         loadError = ""
@@ -1093,6 +1136,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                     "cart",
                     "email",
                     "page",
+                    "manageTab",
                     "dialog",
                     "explore",
                     "code",

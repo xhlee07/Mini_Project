@@ -97,6 +97,14 @@ val CrewPages =
         Destination("Equipment", Icons.Outlined.Build),
         Destination("Modules", Icons.Outlined.GridView),
     )
+val AdminPages =
+    listOf(
+        Destination("Spaces", Icons.Outlined.SportsEsports),
+        Destination("Inventory", Icons.Outlined.Inventory2),
+        Destination("Events", Icons.Outlined.EmojiEvents),
+        Destination("Staff", Icons.Outlined.Badge),
+        Destination("Modules", Icons.Outlined.GridView),
+    )
 
 @Composable
 fun CtflyApp(vm: AppViewModel) {
@@ -136,23 +144,36 @@ fun CtflyApp(vm: AppViewModel) {
         }
     }
     val logged = vm.hasAccount && vm.role.isNotEmpty()
-    val savedPage = vm.field("page", if (vm.crew) "Operations" else "Discover")
+    val homePage = vm.homePage
+    val savedPage = vm.field("page", homePage)
+    val adminTab = vm.field("manageTab", "Spaces").ifBlank { "Spaces" }
     val page =
-        when (savedPage) {
-            "Tour" -> if (vm.crew) "Operations" else "Discover"
-            "CCTV" -> if (vm.crew) "Modules" else "Discover"
-            else -> savedPage.ifBlank { if (vm.crew) "Operations" else "Discover" }
+        when {
+            vm.admin ->
+                when (savedPage) {
+                    "Settings",
+                    "Checkout" -> savedPage
+                    else -> "Manage"
+                }
+            savedPage == "Tour" -> if (vm.crew) "Operations" else "Discover"
+            savedPage == "CCTV" -> if (vm.crew) "Modules" else "Discover"
+            else -> savedPage.ifBlank { homePage }
         }
     LaunchedEffect(savedPage, page) {
-        if (savedPage == "Tour" || savedPage == "CCTV") vm.set("page", page)
+        if (savedPage != page && (savedPage == "Tour" || savedPage == "CCTV" || vm.admin)) {
+            vm.set("page", page)
+        }
     }
     BackHandler(logged && !vm.staffLocked) {
         when {
             vm.field("dialog").isNotBlank() -> vm.set("dialog", "")
+            vm.admin && adminTab in listOf("Members", "Rewards", "Reports") ->
+                vm.set("manageTab", "Modules")
+            vm.admin && adminTab != "Spaces" -> vm.set("manageTab", "Spaces")
+            vm.admin -> vm.set("dialog", "logout")
             vm.crew && staffBackDestination(page) != null ->
                 vm.set("page", staffBackDestination(page)!!)
-            page != (if (vm.crew) "Operations" else "Discover") ->
-                vm.set("page", if (vm.crew) "Operations" else "Discover")
+            page != homePage -> vm.set("page", homePage)
             else -> vm.set("dialog", "logout")
         }
     }
@@ -160,14 +181,13 @@ fun CtflyApp(vm: AppViewModel) {
         val wide = maxWidth >= 840.dp
         val compactLandscape = maxWidth >= 600.dp && maxHeight < 500.dp
         val railNavigation = wide || compactLandscape
-        val narrowStaffHeader = vm.admin && maxWidth < 360.dp
         if (vm.staffResuming) {
             Box(Modifier.fillMaxSize().background(Ink))
         } else if (vm.restoringAccount) {
             AccountRestoringScreen(vm)
         } else if (page == "Settings") {
-            BackHandler { vm.set("page", vm.field("settingsReturn", "Discover")) }
-            SettingsScreen(vm) { vm.set("page", vm.field("settingsReturn", "Discover")) }
+            BackHandler { vm.set("page", vm.field("settingsReturn", homePage)) }
+            SettingsScreen(vm) { vm.set("page", vm.field("settingsReturn", homePage)) }
             AppSnackbarHost(
                 snackbar,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
@@ -189,7 +209,39 @@ fun CtflyApp(vm: AppViewModel) {
         } else if (page == "Checkout") {
             CheckoutScreen(vm) { vm.leaveCheckout() }
         } else {
-            val pages = if (vm.crew) CrewPages else CustomerPages
+            val pages =
+                when {
+                    vm.admin -> AdminPages
+                    vm.crew -> CrewPages
+                    else -> CustomerPages
+                }
+            val isDestinationSelected: (Destination) -> Boolean = { d ->
+                when {
+                    vm.admin ->
+                        adminTab == d.label ||
+                            (d.label == "Modules" &&
+                                adminTab in listOf("Members", "Rewards", "Reports"))
+                    vm.crew ->
+                        page == d.label ||
+                            (d.label == "Modules" &&
+                                page in
+                                    listOf(
+                                        "Customer history",
+                                        "Transactions",
+                                        "Feedback",
+                                        "Events",
+                                    ))
+                    else -> page == d.label
+                }
+            }
+            val onDestinationClick: (Destination) -> Unit = { d ->
+                if (vm.admin) {
+                    vm.set("manageTab", d.label)
+                    vm.set("page", "Manage")
+                } else {
+                    vm.set("page", d.label)
+                }
+            }
             Scaffold(
                 containerColor = Ink,
                 snackbarHost = { AppSnackbarHost(snackbar) },
@@ -198,18 +250,8 @@ fun CtflyApp(vm: AppViewModel) {
                         NavigationBar(containerColor = Panel) {
                             pages.forEach { d ->
                                 NavigationBarItem(
-                                    selected =
-                                        page == d.label ||
-                                            (vm.crew &&
-                                                d.label == "Modules" &&
-                                                page in
-                                                    listOf(
-                                                        "Customer history",
-                                                        "Transactions",
-                                                        "Feedback",
-                                                        "Events",
-                                                    )),
-                                    onClick = { vm.set("page", d.label) },
+                                    selected = isDestinationSelected(d),
+                                    onClick = { onDestinationClick(d) },
                                     icon = { AppIcon(d.icon, d.label) },
                                     label = { AppText(d.label, fontSize = 10.sp) },
                                 )
@@ -238,17 +280,8 @@ fun CtflyApp(vm: AppViewModel) {
                         ) {
                             pages.forEach { d ->
                                 NavigationRailItem(
-                                    page == d.label ||
-                                        (vm.crew &&
-                                            d.label == "Modules" &&
-                                            page in
-                                                listOf(
-                                                    "Customer history",
-                                                    "Transactions",
-                                                    "Feedback",
-                                                    "Events",
-                                                )),
-                                    { vm.set("page", d.label) },
+                                    isDestinationSelected(d),
+                                    { onDestinationClick(d) },
                                     icon = { AppIcon(d.icon, d.label) },
                                     label =
                                         if (compactLandscape) null
@@ -275,22 +308,22 @@ fun CtflyApp(vm: AppViewModel) {
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (!railNavigation && !narrowStaffHeader) Brand(compact = true)
+                            if (!railNavigation) Brand(compact = true)
                             else if (wide)
                                 AppText(
-                                    if (vm.crew) "CREW WORKSPACE" else "GAMING • SOCIAL • CULTURE",
+                                    when {
+                                        vm.admin -> "MANAGER CONSOLE"
+                                        vm.crew -> "CREW WORKSPACE"
+                                        else -> "GAMING • SOCIAL • CULTURE"
+                                    },
                                     color = Muted,
                                     fontSize = 11.sp,
                                     letterSpacing = 1.sp,
                                 )
                             Spacer(Modifier.weight(1f))
-                            if (vm.admin)
-                                IconButton(onClick = { vm.set("page", "Manage") }) {
-                                    AppIcon(Icons.Outlined.Tune, "Management")
-                                }
                             if (!vm.crew) CustomerOrdersShortcut(vm)
-                            if (vm.crew) TransactionShortcut(vm)
-                            if (vm.crew)
+                            if (vm.crew && !vm.admin) TransactionShortcut(vm)
+                            if (vm.crew && !vm.admin)
                                 IconButton(onClick = { vm.set("page", "Feedback") }) {
                                     AppIcon(Icons.Outlined.Feedback, tr("Customer feedback"))
                                 }
@@ -318,8 +351,9 @@ fun CtflyApp(vm: AppViewModel) {
                             }
                         Row(Modifier.weight(1f)) {
                             Box(Modifier.weight(1f).fillMaxHeight()) {
-                                key(page) {
+                                key(page, if (vm.admin) adminTab else "") {
                                     when {
+                                        vm.admin -> ManagementScreen(vm)
                                         vm.crew ->
                                             when (page) {
                                                 "My shifts" -> CrewScreen(vm)
@@ -330,9 +364,6 @@ fun CtflyApp(vm: AppViewModel) {
                                                 "Customer history" -> StaffHistoryScreen(vm)
                                                 "Modules" -> StaffModulesScreen(vm)
                                                 "Events" -> StaffEventsScreen(vm)
-                                                "Manage" ->
-                                                    if (vm.admin) ManagementScreen(vm)
-                                                    else OperationsScreen(vm)
                                                 else -> OperationsScreen(vm)
                                             }
                                         else ->

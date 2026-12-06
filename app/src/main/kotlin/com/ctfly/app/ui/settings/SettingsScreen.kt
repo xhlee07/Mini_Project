@@ -47,7 +47,7 @@ import com.ctfly.app.ui.common.SurfaceCard
 import org.json.JSONObject
 
 fun AppViewModel.openSettings() {
-    set("settingsReturn", field("page", if (crew) "Operations" else "Discover"))
+    set("settingsReturn", field("page", homePage))
     set("page", "Settings")
 }
 
@@ -68,7 +68,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
             contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            if (BuildConfig.STAFF_APP && vm.hasAccount) item { StaffSecuritySettings(vm) }
+            if (BuildConfig.STAFF_APP && vm.hasAccount && !vm.admin)
+                item { StaffSecuritySettings(vm) }
             item {
                 SurfaceCard {
                     SectionTitle("Language", "Changes immediately and stays on this device.")
@@ -224,7 +225,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         FeedbackCard(feedback)
                     }
                 }
-            } else
+            } else if (!vm.admin)
                 item {
                     SurfaceCard {
                         SectionTitle(

@@ -2,10 +2,17 @@ package com.ctfly.app.ui.admin.management
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -30,14 +37,15 @@ import com.ctfly.app.domain.historyDateLabel
 import com.ctfly.app.domain.money
 import com.ctfly.app.domain.onStaffDay
 import com.ctfly.app.state.AppViewModel
+import com.ctfly.app.ui.common.AppIcon
 import com.ctfly.app.ui.common.AppText
 import com.ctfly.app.ui.common.Aqua
 import com.ctfly.app.ui.common.Chip
 import com.ctfly.app.ui.common.Eyebrow
-import com.ctfly.app.ui.common.FilterRow
 import com.ctfly.app.ui.common.Lime
 import com.ctfly.app.ui.common.Muted
 import com.ctfly.app.ui.common.Orange
+import com.ctfly.app.ui.common.Panel
 import com.ctfly.app.ui.common.SectionTitle
 import com.ctfly.app.ui.common.Stat
 import com.ctfly.app.ui.common.SurfaceCard
@@ -51,23 +59,38 @@ import java.time.LocalDate
 
 @Composable
 fun ManagementScreen(vm: AppViewModel) {
-    val tab = vm.field("manageTab", "Spaces")
+    val tab = vm.field("manageTab", "Spaces").ifBlank { "Spaces" }
+    if (tab == "Modules") {
+        AdminModulesScreen(vm)
+        return
+    }
     val context = LocalContext.current
     val report =
         if (tab == "Reports") rememberStaffRecords(vm, "Report", dayKey = "reportHistoryDay")
         else null
+    val subModule = tab in listOf("Members", "Rewards", "Reports")
     LazyColumn(
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             Eyebrow("MANAGER CONSOLE", Violet)
-            AppText("Run a better club.", style = MaterialTheme.typography.headlineMedium)
-            FilterRow(
-                listOf("Spaces", "Inventory", "Events", "Staff", "Members", "Rewards", "Reports"),
-                tab,
-            ) {
-                vm.set("manageTab", it)
+            if (subModule) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { vm.set("manageTab", "Modules") }) {
+                        AppIcon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to modules")
+                    }
+                    AppText(
+                        tab,
+                        Modifier.weight(1f).padding(start = 4.dp),
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                }
+            } else {
+                AppText(tab, style = MaterialTheme.typography.headlineMedium)
             }
         }
         when (tab) {
@@ -538,6 +561,50 @@ fun ManagementScreen(vm: AppViewModel) {
                     ) {
                         AppText("Share revenue report")
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminModulesScreen(vm: AppViewModel) {
+    val modules =
+        listOf(
+            Triple("Members", Icons.Outlined.People, "Edit member profiles and account status."),
+            Triple("Rewards", Icons.Outlined.CardGiftcard, "Create and update loyalty rewards."),
+            Triple("Reports", Icons.Outlined.Assessment, "Revenue mix, operations and recent bills."),
+        )
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(280.dp),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Eyebrow("MANAGER CONSOLE", Violet)
+                AppText("Modules", style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.height(4.dp))
+            }
+        }
+        items(modules) { (target, icon, description) ->
+            Card(
+                onClick = { vm.set("manageTab", target) },
+                colors = CardDefaults.cardColors(containerColor = Panel),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    AppIcon(icon, null, tint = Violet)
+                    AppText(
+                        target,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    AppText(description, color = Muted)
+                    AppText("Open module", color = Violet)
                 }
             }
         }

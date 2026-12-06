@@ -276,13 +276,14 @@ class CtflyApi(
             val generation = sessionGeneration
             val result =
                 request(
-                    "/rest/v1/rpc/ctfly_signup",
+                    "/functions/v1/club-services",
                     obj(
-                        "p_email" to email.trim(),
-                        "p_password" to password,
-                        "p_name" to name,
-                        "p_dob" to dob,
-                        "p_phone" to phone,
+                        "operation" to "signup",
+                        "email" to email.trim(),
+                        "password" to password,
+                        "name" to name,
+                        "dob" to dob,
+                        "phone" to phone,
                     ),
                 )
             saveSession(result, generation, replacing = true)
@@ -300,10 +301,14 @@ class CtflyApi(
             )
 
     override suspend fun resend(email: String): String =
-        request("/rest/v1/rpc/ctfly_resend", obj("p_email" to email.trim())).text(
-            "message",
-            "A new code was requested.",
-        )
+        request(
+                "/functions/v1/club-services",
+                obj("operation" to "resend_signup", "email" to email.trim()),
+            )
+            .text(
+                "message",
+                "If an unconfirmed account exists, a new verification code has been sent.",
+            )
 
     override suspend fun verify(email: String, code: String, type: String) =
         authMutex.withLock {
