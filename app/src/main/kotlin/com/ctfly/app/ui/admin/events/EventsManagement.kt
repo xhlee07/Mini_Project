@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -37,6 +38,8 @@ import com.ctfly.app.ui.common.Muted
 import com.ctfly.app.ui.common.Photo
 import com.ctfly.app.ui.common.SurfaceCard
 import com.ctfly.app.ui.dialog.DialogFrame
+import com.ctfly.app.ui.admin.RubbishButton
+import com.ctfly.app.ui.admin.confirmDelete
 import com.ctfly.app.ui.staff.common.openForm
 import com.ctfly.app.ui.staff.common.person
 import com.ctfly.app.ui.staff.navigation.StaffModuleHeader
@@ -235,12 +238,21 @@ fun StaffEventsScreen(vm: AppViewModel) {
             StaffDateFilter(vm, "eventHistoryDay", "Competition / offer start date · Malaysia time")
         }
         if (tab == "Competitions") {
-            items(
-                vm.rows("events").onStaffDay(vm, "eventHistoryDay", "starts_at"),
-                key = { it.eventId() },
-            ) { e ->
+            val competitions =
+                vm.rows("events")
+                    .filter { it.text("status") != "Cancelled" }
+                    .onStaffDay(vm, "eventHistoryDay", "starts_at")
+            items(competitions, key = { it.eventId() }) { e ->
                 SurfaceCard {
-                    EventPoster(e.text("poster_url"), Modifier.fillMaxWidth().height(160.dp))
+                    Box(Modifier.fillMaxWidth()) {
+                        EventPoster(e.text("poster_url"), Modifier.fillMaxWidth().height(160.dp))
+                        RubbishButton(
+                            !vm.busy,
+                            Modifier.align(Alignment.TopEnd),
+                        ) {
+                            vm.confirmDelete(e.text("name"), "save_event", e)
+                        }
+                    }
                     Chip(e.text("status"), Aqua)
                     AppText(e.text("name"), style = MaterialTheme.typography.titleLarge)
                     AppText(
@@ -266,7 +278,7 @@ fun StaffEventsScreen(vm: AppViewModel) {
                     }
                 }
             }
-            if (vm.rows("events").onStaffDay(vm, "eventHistoryDay", "starts_at").isEmpty())
+            if (competitions.isEmpty())
                 item {
                     EmptyState("No competitions yet", "Create a draft or publish your next event.")
                 }

@@ -361,6 +361,24 @@ fun AppDialogs(vm: AppViewModel) {
                     AppText("Confirm refund")
                 }
             }
+        "deleteItem" ->
+            DialogFrame("Delete ${vm.field("deleteLabel")}?", vm) {
+                AppText(
+                    "It leaves this manager list. A space with a live booking, or a competition with a paid entry, stays until that is resolved.",
+                    color = Muted,
+                )
+                Button(
+                    onClick = {
+                        val body =
+                            runCatching { JSONObject(vm.field("deleteBody", "{}")) }
+                                .getOrDefault(JSONObject())
+                        vm.action(vm.field("deleteAction"), body) { vm.set("dialog", "") }
+                    },
+                    enabled = !vm.busy && vm.field("deleteAction").isNotBlank(),
+                ) {
+                    AppText("Delete")
+                }
+            }
         "form" -> EditorDialog(vm)
         "competitionEntries" -> CompetitionEntriesDialog(vm)
         "logout",

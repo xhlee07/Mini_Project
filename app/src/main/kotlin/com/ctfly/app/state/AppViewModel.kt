@@ -504,6 +504,10 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
     val userId
         get() = profile.profileId()
 
+    /** Login profile id. The schedule check accepts this account. */
+    val signedInProfileId
+        get() = rawApi.accountId.ifBlank { userId }
+
     private var accountGeneration = 0
     private var refreshInFlight = false
     private var serverOffset = 0L

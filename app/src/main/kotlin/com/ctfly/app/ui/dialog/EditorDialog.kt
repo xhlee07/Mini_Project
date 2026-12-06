@@ -30,6 +30,9 @@ import com.ctfly.app.domain.moneyInputSen
 import com.ctfly.app.domain.parseFormTimestamp
 import com.ctfly.app.domain.validateFormFields
 import com.ctfly.app.state.AppViewModel
+import com.ctfly.app.ui.staff.common.assignableStaff
+import com.ctfly.app.ui.staff.common.chosenStaffId
+import com.ctfly.app.ui.staff.common.futureRosterDay
 import com.ctfly.app.ui.admin.events.PosterPicker
 import com.ctfly.app.ui.common.AppText
 import com.ctfly.app.ui.common.DateFields
@@ -302,7 +305,7 @@ fun EditorDialog(vm: AppViewModel) {
                 listOf(FormField("name", "Member name"), FormField("phone", "Phone number"))
             "weekly_roster" ->
                 listOf(
-                    FormField("staff_id", "Staff member", "select", staff),
+                    FormField("staff_id", "Staff member", "select", vm.assignableStaff()),
                     FormField("day", "Week begins", "date"),
                     FormField(
                         "pattern",
@@ -316,7 +319,7 @@ fun EditorDialog(vm: AppViewModel) {
                 )
             "schedule" ->
                 listOf(
-                    FormField("staff_id", "Staff member", "select", staff),
+                    FormField("staff_id", "Staff member", "select", vm.assignableStaff()),
                     FormField("starts_at", "Shift start", "datetime"),
                     FormField("ends_at", "Shift end", "datetime"),
                 )
@@ -371,7 +374,10 @@ fun EditorDialog(vm: AppViewModel) {
     }
     fun default(f: FormField) =
         when (f.kind) {
-            "date" -> LocalDate.now(CafeZone).toString()
+            "date" ->
+                if (type == "weekly_roster" && f.key == "day")
+                    LocalDate.now(CafeZone).plusDays(1).toString()
+                else LocalDate.now(CafeZone).toString()
             "datetime" ->
                 (if (type == "save_promotion") {
                         if (f.key == "ends_at") initialTime.plusDays(30)
@@ -383,7 +389,16 @@ fun EditorDialog(vm: AppViewModel) {
             else -> f.default
         }
     fun fieldValue(f: FormField): String {
-        if (f.kind != "datetime") return current.text(f.key, default(f))
+        if (f.kind != "datetime") {
+            val stored = current.text(f.key, default(f))
+            if (
+                type in listOf("schedule", "weekly_roster") &&
+                    f.key == "staff_id" &&
+                    f.options.none { it.first == stored }
+            )
+                return f.options.firstOrNull()?.first.orEmpty()
+            return stored
+        }
         val stored = current.text(f.key)
         val value =
             if (f.key == "registration_closes_at" && stored.isBlank())
@@ -457,6 +472,33 @@ fun EditorDialog(vm: AppViewModel) {
             onClick = {
                 val payload = JSONObject(current.toString())
                 fields.forEach { f -> payload.put(f.key, fieldValue(f)) }
+                if (type == "schedule" || type == "weekly_roster") {
+                    val staffId = vm.chosenStaffId(payload.text("staff_id"))
+                    if (staffId.isBlank()) {
+                        vm.invalid("Choose an active staff member.")
+                        return@Button
+                    }
+                    payload.put("staff_id", staffId)
+                    payload.put("user_id", staffId)
+                }
+                if (type == "schedule") {
+                    for (key in listOf("starts_at", "ends_at")) {
+                        val zoned = parseFormTimestamp(payload.text(key))?.atZone(CafeZone) ?: continue
+                        payload.put(key, zoned.toOffsetDateTime().toString())
+                    }
+                }
+                if (type == "weekly_roster") {
+                    val pattern = payload.text("pattern").ifBlank { "Weekdays" }
+                    val start =
+                        runCatching { LocalTime.parse(payload.text("start_time")) }
+                            .getOrDefault(LocalTime.of(9, 0))
+                    val day =
+                        runCatching { LocalDate.parse(payload.text("day")) }
+                            .getOrElse { LocalDate.now(CafeZone).plusDays(1) }
+                    payload.put("pattern", pattern)
+                    payload.put("start_time", start.toString())
+                    payload.put("day", futureRosterDay(day, pattern, start).toString())
+                }
                 val errors =
                     validateFormFields(
                         type,

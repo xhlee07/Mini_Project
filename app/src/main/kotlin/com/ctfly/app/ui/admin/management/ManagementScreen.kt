@@ -50,6 +50,8 @@ import com.ctfly.app.ui.common.SectionTitle
 import com.ctfly.app.ui.common.Stat
 import com.ctfly.app.ui.common.SurfaceCard
 import com.ctfly.app.ui.common.Violet
+import com.ctfly.app.ui.admin.RubbishButton
+import com.ctfly.app.ui.admin.confirmDelete
 import com.ctfly.app.ui.staff.common.openForm
 import com.ctfly.app.ui.staff.common.person
 import com.ctfly.app.ui.staff.common.shareText
@@ -113,9 +115,18 @@ fun ManagementScreen(vm: AppViewModel) {
                         AppText("Add PC / lounge space")
                     }
                 }
-                items(vm.rows("resources")) { r ->
+                items(vm.rows("resources").filter { it.text("status") != "Retired" }) { r ->
                     SurfaceCard {
-                        AppText(r.text("name"), fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            AppText(
+                                r.text("name"),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            RubbishButton(!vm.busy) {
+                                vm.confirmDelete(r.text("name"), "save_resource", r)
+                            }
+                        }
                         AppText(
                             "${r.text("kind")} · ${money(r.optInt("rate"))}/hr · ${r.text("status")}",
                             color = Muted,
@@ -151,9 +162,18 @@ fun ManagementScreen(vm: AppViewModel) {
                         }
                     }
                 }
-                items(vm.rows("products")) { p ->
+                items(vm.rows("products").filter { it.optBoolean("active", true) }) { p ->
                     SurfaceCard {
-                        AppText(p.text("name"), fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            AppText(
+                                p.text("name"),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            RubbishButton(!vm.busy) {
+                                vm.confirmDelete(p.text("name"), "save_product", p)
+                            }
+                        }
                         AppText(
                             "${money(p.optInt("price"))} · ${p.optInt("stock")} in stock",
                             color = Muted,
@@ -213,10 +233,22 @@ fun ManagementScreen(vm: AppViewModel) {
                         AppText("Create tournament")
                     }
                 }
-                items(vm.rows("events").onStaffDay(vm, "managerEventHistoryDay", "starts_at")) { e
-                    ->
+                items(
+                    vm.rows("events")
+                        .filter { it.text("status") != "Cancelled" }
+                        .onStaffDay(vm, "managerEventHistoryDay", "starts_at")
+                ) { e ->
                     SurfaceCard {
-                        AppText(e.text("name"), fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            AppText(
+                                e.text("name"),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            RubbishButton(!vm.busy) {
+                                vm.confirmDelete(e.text("name"), "save_event", e)
+                            }
+                        }
                         AppText(
                             "${dateLabel(e.text("starts_at"))} · ${e.text("status")}",
                             color = Muted,
@@ -412,9 +444,18 @@ fun ManagementScreen(vm: AppViewModel) {
                         AppText("Create reward")
                     }
                 }
-                items(vm.rows("rewards")) { r ->
+                items(vm.rows("rewards").filter { it.optBoolean("active", true) }) { r ->
                     SurfaceCard {
-                        AppText(r.text("name"), fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            AppText(
+                                r.text("name"),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            RubbishButton(!vm.busy) {
+                                vm.confirmDelete(r.text("name"), "save_reward", r)
+                            }
+                        }
                         AppText(
                             "${r.optInt("points")} points · ${r.optInt("stock")} left",
                             color = Muted,
@@ -481,7 +522,7 @@ fun ManagementScreen(vm: AppViewModel) {
                             "${report?.rows?.firstOrNull()?.optInt("completed_sessions") ?: "—"} completed sessions"
                         )
                         AppText(
-                            "${vm.rows("products").count{it.optInt("stock")<=it.optInt("threshold")}} low-stock products"
+                            "${vm.rows("products").count{it.optBoolean("active", true) && it.optInt("stock")<=it.optInt("threshold")}} low-stock products"
                         )
                         AppText(
                             "${report?.rows?.firstOrNull()?.optInt("worked_minutes") ?: "—"} worked minutes · ${report?.rows?.firstOrNull()?.optInt("late_minutes") ?: "—"} late minutes"
