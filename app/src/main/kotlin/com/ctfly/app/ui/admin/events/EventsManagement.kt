@@ -2,8 +2,6 @@ package com.ctfly.app.ui.admin.events
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,7 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ctfly.app.BuildConfig
@@ -47,7 +44,6 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -98,70 +94,6 @@ fun EventPoster(url: String, modifier: Modifier = Modifier) {
             modifier,
             contentScale = ContentScale.Crop,
         )
-}
-
-@Composable
-fun PosterPicker(vm: AppViewModel, url: String) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null)
-                scope.launch {
-                    try {
-                        val bytes =
-                            withContext(Dispatchers.IO) {
-                                val bounds =
-                                    BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                context.contentResolver.openInputStream(uri)?.use {
-                                    BitmapFactory.decodeStream(it, null, bounds)
-                                }
-                                require(bounds.outWidth > 0 && bounds.outHeight > 0) {
-                                    "Image: choose a readable photo."
-                                }
-                                var sample = 1
-                                while (
-                                    maxOf(bounds.outWidth, bounds.outHeight) / sample > 1200
-                                ) sample *= 2
-                                val bitmap =
-                                    context.contentResolver.openInputStream(uri)?.use {
-                                        BitmapFactory.decodeStream(
-                                            it,
-                                            null,
-                                            BitmapFactory.Options().apply { inSampleSize = sample },
-                                        )
-                                    } ?: error("Image could not be opened.")
-                                try {
-                                    ByteArrayOutputStream().use {
-                                        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it)
-                                        it.toByteArray()
-                                    }
-                                } finally {
-                                    bitmap.recycle()
-                                }
-                            }
-                        vm.uploadEventPoster(bytes)
-                    } catch (e: Exception) {
-                        vm.invalid(e.message ?: "Image could not be uploaded.")
-                    }
-                }
-        }
-    EventPoster(url, Modifier.fillMaxWidth().height(160.dp))
-    AppText(if (url.isBlank()) "Default competition poster" else "Uploaded poster")
-    OutlinedButton(onClick = { picker.launch(arrayOf("image/*")) }, enabled = !vm.busy) {
-        AppText("Upload image")
-    }
-    if (url.isNotBlank())
-        TextButton(
-            onClick = {
-                vm.set(
-                    "formData",
-                    JSONObject(vm.field("formData", "{}")).put("poster_url", "").toString(),
-                )
-            }
-        ) {
-            AppText("Use default poster")
-        }
 }
 
 @Composable

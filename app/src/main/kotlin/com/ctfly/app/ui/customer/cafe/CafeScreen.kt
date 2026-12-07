@@ -39,7 +39,7 @@ import com.ctfly.app.ui.common.Lime
 import com.ctfly.app.ui.common.Muted
 import com.ctfly.app.ui.common.Orange
 import com.ctfly.app.ui.common.Panel
-import com.ctfly.app.ui.common.Photo
+import com.ctfly.app.ui.common.ProductImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import org.json.JSONObject
@@ -103,7 +103,7 @@ fun CafeScreen(vm: AppViewModel) {
                     colors = CardDefaults.cardColors(containerColor = Panel),
                 ) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        Photo(
+                        ProductImage(
                             p.text("image"),
                             Modifier.fillMaxWidth().height((maxWidth / 1.25f).coerceAtMost(180.dp)),
                             p.text("name"),

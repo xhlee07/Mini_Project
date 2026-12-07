@@ -149,6 +149,11 @@ class StaffSessionGateway(private val delegate: ClubGateway, private val session
         return delegate.uploadPoster(bytes).also { requireUnlocked() }
     }
 
+    override suspend fun uploadProductImage(bytes: ByteArray): String {
+        requireUnlocked()
+        return delegate.uploadProductImage(bytes).also { requireUnlocked() }
+    }
+
     override suspend fun recover(email: String): String = delegate.recover(email)
 
     override suspend fun resend(email: String): String = delegate.resend(email)

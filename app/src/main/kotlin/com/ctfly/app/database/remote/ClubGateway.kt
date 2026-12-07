@@ -20,6 +20,9 @@ interface ClubGateway {
     suspend fun uploadPoster(bytes: ByteArray): String =
         throw IllegalStateException("Image upload is not available yet.")
 
+    suspend fun uploadProductImage(bytes: ByteArray): String =
+        throw IllegalStateException("Image upload is not available yet.")
+
     suspend fun rpc(
         name: String,
         body: JSONObject = JSONObject(),

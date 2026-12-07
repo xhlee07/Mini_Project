@@ -81,6 +81,7 @@ private fun AppViewModel.prefillStaff(form: JSONObject) {
 }
 
 fun AppViewModel.openForm(type: String, initial: JSONObject = JSONObject()) {
+    clearProductPreview()
     val form = JSONObject(initial.toString())
     if (type == "schedule") {
         prefillStaff(form)

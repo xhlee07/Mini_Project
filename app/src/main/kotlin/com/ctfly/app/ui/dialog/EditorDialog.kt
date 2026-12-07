@@ -2,9 +2,16 @@
 
 package com.ctfly.app.ui.dialog
 
+import android.content.ContentResolver
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -13,8 +20,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,8 +46,12 @@ import com.ctfly.app.state.AppViewModel
 import com.ctfly.app.ui.staff.common.assignableStaff
 import com.ctfly.app.ui.staff.common.chosenStaffId
 import com.ctfly.app.ui.staff.common.futureRosterDay
-import com.ctfly.app.ui.admin.events.PosterPicker
+import com.ctfly.app.ui.admin.events.EventPoster
 import com.ctfly.app.ui.common.AppText
+import com.ctfly.app.ui.common.Panel
+import com.ctfly.app.ui.common.ProductImage
+import com.ctfly.app.ui.common.productPhotoSource
+import com.ctfly.app.ui.common.uploadedProductImage
 import com.ctfly.app.ui.common.DateFields
 import com.ctfly.app.ui.common.Input
 import com.ctfly.app.ui.common.Select
@@ -79,7 +96,7 @@ data class FormField(
 fun choices(vararg values: String) = values.map { it to it }
 
 @Composable
-fun EditorDialog(vm: AppViewModel) {
+fun EditorDialog(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
     val type = vm.field("formType")
     val current = runCatching { JSONObject(vm.field("formData", "{}")) }.getOrDefault(JSONObject())
     val originalDates = if (type == "save_event") {
@@ -140,23 +157,6 @@ fun EditorDialog(vm: AppViewModel) {
                     ),
                     FormField("price", "Price (sen: RM 6 = 600)", "number"),
                     FormField("threshold", "Low stock threshold", "number", default = "5"),
-                    FormField(
-                        "image",
-                        "Product image",
-                        "select",
-                        choices(
-                            "iced_coffee",
-                            "iced_lemon_tea",
-                            "energy_drink",
-                            "mineral_water",
-                            "chicken_burger",
-                            "fries",
-                            "cup_noodles",
-                            "potato_chips",
-                            "game_card",
-                        ),
-                        "iced_coffee",
-                    ),
                     FormField(
                         "active",
                         "On sale",
@@ -417,7 +417,15 @@ fun EditorDialog(vm: AppViewModel) {
         },
         vm,
     ) {
-        if (type == "save_event") PosterPicker(vm, current.text("poster_url"))
+        if (type == "save_event")
+            ProductImageField(
+                vm,
+                current.text("poster_url"),
+                "poster_url",
+                { onPickProductPhoto("poster_url") },
+            )
+        if (type == "save_product")
+            ProductImageField(vm, current.text("image"), "image", { onPickProductPhoto("image") })
         fields.forEach { f ->
             val value = fieldValue(f)
             when (f.kind) {
@@ -506,8 +514,14 @@ fun EditorDialog(vm: AppViewModel) {
                         fields,
                         originalDates = originalDates,
                     )
-                if (errors.isNotEmpty()) vm.invalid(errors.joinToString("\n"))
+                val addingProduct =
+                    type == "save_product" && payload.text("product_id").isBlank()
+                if (addingProduct && !uploadedProductImage(payload.text("image")))
+                    vm.invalid("Upload a product photo from your phone.")
+                else if (errors.isNotEmpty()) vm.invalid(errors.joinToString("\n"))
                 else {
+                    if (type == "save_product")
+                        payload.put("stock", payload.optInt("stock").toString())
                     if (type == "save_event")
                         payload.put("fee", moneyInputSen(payload.text("fee_rm")))
                     if (type == "save_promotion")
@@ -531,4 +545,258 @@ fun EditorDialog(vm: AppViewModel) {
             AppText("Save")
         }
     }
+}
+
+@Composable
+private fun ProductImageField(
+    vm: AppViewModel,
+    value: String,
+    field: String,
+    onPick: () -> Unit,
+) {
+    val uploaded = field == "poster_url" && value.isNotBlank() || uploadedProductImage(value)
+    val picked = vm.productPreview
+    val source = productPhotoSource(value)
+    val cropping = vm.productCropping && vm.productPhotoField == field && picked != null
+    if (cropping && picked != null) {
+        CropFrame(picked, enabled = !vm.busy) { left, top, right, bottom ->
+            vm.cropAndUploadProductPhoto(left, top, right, bottom)
+        }
+    } else if (field == "poster_url") {
+        val frame = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(16.dp))
+        if (picked != null && vm.productPhotoField == field) {
+            Image(
+                picked.asImageBitmap(),
+                "Competition poster",
+                frame,
+                contentScale = ContentScale.Crop,
+            )
+        } else EventPoster(value, frame)
+        if (value.isNotBlank())
+            TextButton(
+                onClick = {
+                    vm.clearProductPreview()
+                    vm.set(
+                        "formData",
+                        JSONObject(vm.field("formData", "{}")).put("poster_url", "").toString(),
+                    )
+                },
+                enabled = !vm.busy,
+            ) {
+                AppText("Use default poster")
+            }
+    } else {
+        val frame = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(16.dp))
+        val image = remember(picked) { picked?.asImageBitmap() }
+        when {
+            image != null ->
+                Image(image, "Product image", frame, contentScale = ContentScale.Crop)
+            source.isNotBlank() -> ProductImage(value, frame, "Product image")
+            else -> Box(frame.background(Color(0xFF1C2622)))
+        }
+    }
+    AppText(
+        when {
+            cropping -> vm.productPhotoMessage.ifBlank { "Drag the frame, then tap Crop photo" }
+            field == "poster_url" && value.isNotBlank() -> "Poster uploaded"
+            field == "poster_url" -> "Default competition poster"
+            uploaded -> "Photo uploaded"
+            vm.productPhotoField == field && vm.productPhotoMessage.isNotBlank() ->
+                vm.productPhotoMessage
+            else -> "Upload a photo from your phone"
+        }
+    )
+    OutlinedButton(onClick = onPick, enabled = !vm.busy) {
+        AppText("Upload from phone")
+    }
+}
+
+private enum class CropHandle {
+    Move,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+private data class CropFractions(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    fun drag(handle: CropHandle, dx: Float, dy: Float): CropFractions {
+        val min = 0.18f
+        return when (handle) {
+            CropHandle.Move -> {
+                val width = right - left
+                val height = bottom - top
+                val nextLeft = (left + dx).coerceIn(0f, 1f - width)
+                val nextTop = (top + dy).coerceIn(0f, 1f - height)
+                CropFractions(nextLeft, nextTop, nextLeft + width, nextTop + height)
+            }
+            CropHandle.TopLeft ->
+                CropFractions(
+                    (left + dx).coerceIn(0f, right - min),
+                    (top + dy).coerceIn(0f, bottom - min),
+                    right,
+                    bottom,
+                )
+            CropHandle.TopRight ->
+                CropFractions(
+                    left,
+                    (top + dy).coerceIn(0f, bottom - min),
+                    (right + dx).coerceIn(left + min, 1f),
+                    bottom,
+                )
+            CropHandle.BottomLeft ->
+                CropFractions(
+                    (left + dx).coerceIn(0f, right - min),
+                    top,
+                    right,
+                    (bottom + dy).coerceIn(top + min, 1f),
+                )
+            CropHandle.BottomRight ->
+                CropFractions(
+                    left,
+                    top,
+                    (right + dx).coerceIn(left + min, 1f),
+                    (bottom + dy).coerceIn(top + min, 1f),
+                )
+        }
+    }
+}
+
+@Composable
+private fun CropFrame(
+    bitmap: Bitmap,
+    enabled: Boolean,
+    onCrop: (Float, Float, Float, Float) -> Unit,
+) {
+    val crop = remember(bitmap) { mutableStateOf(CropFractions(0.08f, 0.08f, 0.92f, 0.92f)) }
+    val frame = Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(16.dp))
+    Box(
+        frame.pointerInput(bitmap, enabled) {
+            if (!enabled) return@pointerInput
+            var handle: CropHandle? = null
+            detectDragGestures(
+                onDragStart = { start ->
+                    handle = cropHandle(start, crop.value, bitmap, size)
+                },
+                onDrag = { change, drag ->
+                    val active = handle ?: return@detectDragGestures
+                    val shown = shownPhoto(bitmap, size)
+                    if (shown.width <= 0f || shown.height <= 0f) return@detectDragGestures
+                    crop.value =
+                        crop.value.drag(active, drag.x / shown.width, drag.y / shown.height)
+                    change.consume()
+                },
+            )
+        }
+    ) {
+        Image(
+            bitmap.asImageBitmap(),
+            "Product image",
+            Modifier.matchParentSize(),
+            contentScale = ContentScale.Fit,
+        )
+        Canvas(Modifier.matchParentSize()) {
+            val shown = shownPhoto(bitmap, androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()))
+            val current = crop.value
+            val cropLeft = shown.left + current.left * shown.width
+            val cropTop = shown.top + current.top * shown.height
+            val cropRight = shown.left + current.right * shown.width
+            val cropBottom = shown.top + current.bottom * shown.height
+            val dim = Color.Black.copy(alpha = 0.55f)
+            drawRect(dim, Offset.Zero, Size(size.width, cropTop))
+            drawRect(dim, Offset(0f, cropBottom), Size(size.width, size.height - cropBottom))
+            drawRect(dim, Offset(0f, cropTop), Size(cropLeft, cropBottom - cropTop))
+            drawRect(
+                dim,
+                Offset(cropRight, cropTop),
+                Size(size.width - cropRight, cropBottom - cropTop),
+            )
+            drawRect(
+                Color.White,
+                Offset(cropLeft, cropTop),
+                Size(cropRight - cropLeft, cropBottom - cropTop),
+                style = Stroke(width = 3f),
+            )
+            val mark = 14f
+            listOf(
+                Offset(cropLeft, cropTop),
+                Offset(cropRight, cropTop),
+                Offset(cropLeft, cropBottom),
+                Offset(cropRight, cropBottom),
+            ).forEach { corner ->
+                drawRect(
+                    Color.White,
+                    Offset(corner.x - mark / 2f, corner.y - mark / 2f),
+                    Size(mark, mark),
+                )
+            }
+        }
+    }
+    AppText("Drag inside the frame to move it. Drag a corner to resize.")
+    Button(
+        onClick = {
+            val current = crop.value
+            onCrop(current.left, current.top, current.right, current.bottom)
+        },
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        AppText("Crop photo")
+    }
+}
+
+private data class ShownPhoto(val left: Float, val top: Float, val width: Float, val height: Float)
+
+private fun shownPhoto(bitmap: Bitmap, box: androidx.compose.ui.unit.IntSize): ShownPhoto {
+    val scale =
+        minOf(
+            box.width / bitmap.width.toFloat().coerceAtLeast(1f),
+            box.height / bitmap.height.toFloat().coerceAtLeast(1f),
+        )
+    val width = bitmap.width * scale
+    val height = bitmap.height * scale
+    return ShownPhoto((box.width - width) / 2f, (box.height - height) / 2f, width, height)
+}
+
+private fun cropHandle(
+    start: Offset,
+    crop: CropFractions,
+    bitmap: Bitmap,
+    box: androidx.compose.ui.unit.IntSize,
+): CropHandle? {
+    val shown = shownPhoto(bitmap, box)
+    val left = shown.left + crop.left * shown.width
+    val top = shown.top + crop.top * shown.height
+    val right = shown.left + crop.right * shown.width
+    val bottom = shown.top + crop.bottom * shown.height
+    val slop = 48f
+    val nearLeft = kotlin.math.abs(start.x - left) <= slop
+    val nearRight = kotlin.math.abs(start.x - right) <= slop
+    val nearTop = kotlin.math.abs(start.y - top) <= slop
+    val nearBottom = kotlin.math.abs(start.y - bottom) <= slop
+    return when {
+        nearLeft && nearTop -> CropHandle.TopLeft
+        nearRight && nearTop -> CropHandle.TopRight
+        nearLeft && nearBottom -> CropHandle.BottomLeft
+        nearRight && nearBottom -> CropHandle.BottomRight
+        start.x in left..right && start.y in top..bottom -> CropHandle.Move
+        else -> null
+    }
+}
+
+fun readPickedPhoto(resolver: ContentResolver, uri: Uri): ByteArray {
+    runCatching {
+        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val bytes =
+        resolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: error("The photo could not be read. Choose it again.")
+    require(bytes.isNotEmpty()) { "The photo could not be read. Choose it again." }
+    require(bytes.size <= 20 * 1024 * 1024) { "Choose a photo smaller than 20 MB." }
+    return bytes
 }

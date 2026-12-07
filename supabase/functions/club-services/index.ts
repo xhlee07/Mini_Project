@@ -131,13 +131,15 @@ Deno.serve(async req=>{
   let user:{id?:string};
   try{user=await rpc('ctfly_session_profile',{},anon,session);}catch{return json({message:'Sign in required'},401);}
   if(!user.id)return json({message:'Sign in required'},401);
-  if(body.operation!=='poster')return json({message:'Unsupported operation'},400);
+  const buckets:Record<string,string>={poster:'event-posters',product:'product-images'};
+  const bucket=buckets[body.operation];
+  if(!bucket)return json({message:'Unsupported operation'},400);
   const snapshot=await rpc('ctfly_snapshot',{},anon,session);
   if(!['staff','admin'].includes(snapshot.profile?.role)||!snapshot.profile?.active)return json({message:'Staff access required'},403);
   if(typeof body.base64!=='string'||body.base64.length>5592408)return json({message:'Image must be a JPEG under 4 MB'},400);
   const bytes=Buffer.from(body.base64,'base64');if(bytes.length>4194304||bytes.length<4||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255)return json({message:'Choose a valid JPEG image'},400);
-  const path=user.id+'/'+crypto.randomUUID()+'.jpg';const uploaded=await fetch(url+'/storage/v1/object/event-posters/'+path,{method:'POST',headers:{apikey:admin,...(admin.startsWith('eyJ')?{Authorization:'Bearer '+admin}:{}),'Content-Type':'image/jpeg','x-upsert':'false'},body:bytes,signal:AbortSignal.timeout(15000)});
+  const path=user.id+'/'+crypto.randomUUID()+'.jpg';const uploaded=await fetch(url+'/storage/v1/object/'+bucket+'/'+path,{method:'POST',headers:{apikey:admin,...(admin.startsWith('eyJ')?{Authorization:'Bearer '+admin}:{}),'Content-Type':'image/jpeg','x-upsert':'false'},body:bytes,signal:AbortSignal.timeout(15000)});
   if(!uploaded.ok)return json({message:'Image could not be uploaded. Try again.'},502);
-  return json({url:url+'/storage/v1/object/public/event-posters/'+path});
+  return json({url:url+'/storage/v1/object/public/'+bucket+'/'+path});
  }catch{return json({message:'Service could not complete the request. Try again.'},500);}
 });

@@ -220,6 +220,15 @@ class CtflyApi(
             )
             .text("url")
 
+    override suspend fun uploadProductImage(bytes: ByteArray): String =
+        service(
+                obj(
+                    "operation" to "product",
+                    "base64" to Base64.encodeToString(bytes, Base64.NO_WRAP),
+                )
+            )
+            .text("url")
+
     override suspend fun login(email: String, password: String) =
         authMutex.withLock {
             val generation = sessionGeneration

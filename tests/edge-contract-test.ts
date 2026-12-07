@@ -35,6 +35,8 @@ check((await call({operation:'poster',base64:'/9j/AA=='},{'X-CTFLY-Session':'cus
 check((await call({operation:'poster',base64:'bm90anBlZw=='},{'X-CTFLY-Session':'staff'})).status===400,'Non JPEG denied');
 const poster=await call({operation:'poster',base64:'/9j/AA=='},{'X-CTFLY-Session':'staff'});check(poster.status===200&&uploaded,'Staff upload accepted');
 const posterData=await poster.json();check(posterData.url.startsWith('https://fixture.supabase.test/storage/v1/object/public/event-posters/00000000-0000-4000-8000-000000000001/'),'Poster belongs to staff folder');
+const product=await call({operation:'product',base64:'/9j/AA=='},{'X-CTFLY-Session':'staff'});
+const productData=await product.json();check(product.status===200&&productData.url.startsWith('https://fixture.supabase.test/storage/v1/object/public/product-images/00000000-0000-4000-8000-000000000001/'),'Product photo belongs to staff folder');
 const invalidRecovery=await call({operation:'recovery',email:'not-an-email'});
 check(invalidRecovery.status===400,'Recovery rejects an invalid email');
 const unconfigured=await call({operation:'recovery',email:'member@example.com'});

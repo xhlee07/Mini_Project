@@ -3,6 +3,9 @@
 package com.ctfly.app.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -23,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,6 +40,7 @@ import com.ctfly.app.domain.tier
 import com.ctfly.app.state.AppViewModel
 import com.ctfly.app.ui.common.tr
 import com.ctfly.app.ui.admin.events.StaffEventsScreen
+import com.ctfly.app.ui.dialog.readPickedPhoto
 import com.ctfly.app.ui.admin.management.ManagementScreen
 import com.ctfly.app.ui.auth.AccountRestoringScreen
 import com.ctfly.app.ui.auth.AuthScreen
@@ -108,6 +113,28 @@ val AdminPages =
 
 @Composable
 fun CtflyApp(vm: AppViewModel) {
+    val context = LocalContext.current
+    val productPhotoPicker =
+        rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+            if (uri == null) {
+                vm.rejectProductPhoto("No photo was selected.")
+                return@rememberLauncherForActivityResult
+            }
+            val bytes =
+                try {
+                    readPickedPhoto(context.contentResolver, uri)
+                } catch (e: Exception) {
+                    vm.rejectProductPhoto(
+                        e.message ?: "The photo could not be read. Choose it again."
+                    )
+                    null
+                }
+            if (bytes != null) vm.uploadProductPhoto(bytes)
+        }
+    val onPickProductPhoto: (String) -> Unit = { field ->
+        vm.prepareProductPhoto(field)
+        productPhotoPicker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+    }
     PickupPermissionPrompt(vm)
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm.message, vm.field("dialog"), vm.field("page")) {
@@ -422,7 +449,7 @@ fun CtflyApp(vm: AppViewModel) {
                 }
             }
         }
-        if (!vm.staffResuming && !vm.restoringAccount) AppDialogs(vm)
+        if (!vm.staffResuming && !vm.restoringAccount) AppDialogs(vm, onPickProductPhoto)
         if (
             !vm.staffResuming &&
                 !vm.restoringAccount &&

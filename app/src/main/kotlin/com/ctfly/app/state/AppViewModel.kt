@@ -1,6 +1,8 @@
 package com.ctfly.app.state
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -31,12 +33,15 @@ import com.ctfly.app.domain.payment.paymentMessageLabel
 import com.ctfly.app.notifications.PickupNotifications
 import com.ctfly.app.ui.customer.cafe.openCafeOrders
 import com.ctfly.app.ui.customer.cafe.openPickup
+import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -100,9 +105,85 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         validationError = text
     }
 
-    fun uploadEventPoster(bytes: ByteArray) = run {
-        val url = api.uploadPoster(bytes)
-        set("formData", JSONObject(field("formData", "{}")).put("poster_url", url).toString())
+    var productPreview by mutableStateOf<Bitmap?>(null)
+        private set
+
+    var productOriginal by mutableStateOf<Bitmap?>(null)
+        private set
+
+    var productCropping by mutableStateOf(false)
+        private set
+
+    var productPhotoField by mutableStateOf("image")
+        private set
+
+    var productPhotoMessage by mutableStateOf("")
+        private set
+
+    fun clearProductPreview() {
+        productPreview = null
+        productOriginal = null
+        productCropping = false
+        productPhotoMessage = ""
+    }
+
+    fun rejectProductPhoto(message: String) {
+        productPhotoMessage = message
+        invalid(message)
+    }
+
+    fun prepareProductPhoto(field: String) {
+        productPhotoField = if (field == "poster_url") "poster_url" else "image"
+    }
+
+    fun uploadProductPhoto(bytes: ByteArray) {
+        if (bytes.isEmpty()) {
+            rejectProductPhoto("The photo could not be read. Choose it again.")
+            return
+        }
+        if (busy) {
+            invalid("Wait a moment, then choose the photo again.")
+            return
+        }
+        run {
+            productPhotoMessage = "Reading photo…"
+            val (preview, _) = withContext(Dispatchers.IO) { decodeProductPhoto(bytes) }
+            productOriginal = preview
+            productPreview = preview
+            productCropping = true
+            productPhotoMessage = "Drag the frame, then tap Crop photo"
+        }
+    }
+
+    fun cropAndUploadProductPhoto(left: Float, top: Float, right: Float, bottom: Float) {
+        val source = productOriginal ?: productPreview
+        if (source == null) {
+            rejectProductPhoto("Choose a photo first.")
+            return
+        }
+        if (busy) {
+            invalid("Wait a moment, then crop the photo again.")
+            return
+        }
+        run {
+            productPhotoMessage = "Cropping photo…"
+            val (cropped, jpeg) =
+                withContext(Dispatchers.IO) { cropProductPhoto(source, left, top, right, bottom) }
+            try {
+                productPhotoMessage = "Uploading photo…"
+                val url = api.uploadPoster(jpeg)
+                require(url.isNotBlank()) { "Image could not be uploaded." }
+                productPreview = cropped
+                productCropping = false
+                val key = productPhotoField
+                set("formData", JSONObject(field("formData", "{}")).put(key, url).toString())
+                productPhotoMessage = "Photo uploaded"
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (cropped !== source && cropped !== productPreview) cropped.recycle()
+                throw e
+            }
+        }
     }
 
     fun resetBookingDraft(id: String) {
@@ -938,6 +1019,15 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                     block()
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
+                    if (
+                        productPhotoMessage == "Reading photo…" ||
+                            productPhotoMessage == "Cropping photo…" ||
+                            productPhotoMessage == "Uploading photo…"
+                    ) {
+                        productPhotoMessage =
+                            e.message?.takeIf { it.isNotBlank() }
+                                ?: "Upload failed. This photo was not saved."
+                    }
                     checkStaffSession()
                     if (operation != operationSequence) return@launch
                     if (!api.signedIn && hasAccount) {
@@ -1258,4 +1348,60 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
             set("dialog", "")
         }
     }
+}
+
+private fun decodeProductPhoto(source: ByteArray): Pair<Bitmap, ByteArray> {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(source, 0, source.size, bounds)
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Image: choose a readable photo." }
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1200) sample *= 2
+    val decoded =
+        BitmapFactory.decodeByteArray(
+            source,
+            0,
+            source.size,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            },
+        ) ?: error("Image could not be opened.")
+    val preview = decoded.copy(Bitmap.Config.ARGB_8888, false) ?: decoded
+    if (preview !== decoded) decoded.recycle()
+    val jpeg =
+        ByteArrayOutputStream().use {
+            check(preview.compress(Bitmap.CompressFormat.JPEG, 85, it)) {
+                "Image could not be saved."
+            }
+            it.toByteArray()
+        }
+    return preview to jpeg
+}
+
+private fun cropProductPhoto(
+    source: Bitmap,
+    left: Float,
+    top: Float,
+    right: Float,
+    bottom: Float,
+): Pair<Bitmap, ByteArray> {
+    val l = left.coerceIn(0f, 0.95f)
+    val t = top.coerceIn(0f, 0.95f)
+    val r = right.coerceIn(l + 0.05f, 1f)
+    val b = bottom.coerceIn(t + 0.05f, 1f)
+    val x = (l * source.width).toInt().coerceIn(0, source.width - 1)
+    val y = (t * source.height).toInt().coerceIn(0, source.height - 1)
+    val width = ((r - l) * source.width).toInt().coerceAtLeast(1).coerceAtMost(source.width - x)
+    val height = ((b - t) * source.height).toInt().coerceAtLeast(1).coerceAtMost(source.height - y)
+    val cropped = Bitmap.createBitmap(source, x, y, width, height)
+    val preview = cropped.copy(Bitmap.Config.ARGB_8888, false) ?: cropped
+    if (preview !== cropped && cropped !== source) cropped.recycle()
+    val jpeg =
+        ByteArrayOutputStream().use {
+            check(preview.compress(Bitmap.CompressFormat.JPEG, 85, it)) {
+                "Image could not be saved."
+            }
+            it.toByteArray()
+        }
+    return preview to jpeg
 }

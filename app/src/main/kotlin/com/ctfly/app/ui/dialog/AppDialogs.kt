@@ -58,7 +58,7 @@ import java.time.ZonedDateTime
 import org.json.JSONObject
 
 @Composable
-fun AppDialogs(vm: AppViewModel) {
+fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
     val dialog = vm.field("dialog")
     val context = LocalContext.current
     val closePayment = {
@@ -379,7 +379,7 @@ fun AppDialogs(vm: AppViewModel) {
                     AppText("Delete")
                 }
             }
-        "form" -> EditorDialog(vm)
+        "form" -> EditorDialog(vm, onPickProductPhoto)
         "competitionEntries" -> CompetitionEntriesDialog(vm)
         "logout",
         "cancelBooking",

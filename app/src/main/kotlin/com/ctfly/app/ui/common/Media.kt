@@ -5,6 +5,7 @@ package com.ctfly.app.ui.common
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -27,9 +28,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ctfly.app.BuildConfig
 import com.ctfly.app.R
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private val sizedProductPhoto = Regex("^([SML])\\|(.*)$")
+
+fun productPhotoSource(stored: String): String =
+    sizedProductPhoto.matchEntire(stored)?.groupValues?.get(2) ?: stored
+
+fun uploadedProductImage(name: String): Boolean {
+    val source = productPhotoSource(name)
+    val prefix = BuildConfig.SUPABASE_URL + "/storage/v1/object/public/"
+    val path = source.removePrefix(prefix)
+    return source.startsWith(prefix) &&
+        path.matches(
+            Regex("(?:product-images|event-posters)/[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}[.]jpg")
+        )
+}
 
 @Composable
 fun Photo(name: String, modifier: Modifier = Modifier, description: String? = null) {
@@ -90,6 +109,49 @@ fun Photo(name: String, modifier: Modifier = Modifier, description: String? = nu
                             )
                             ?.asImageBitmap()
                     }
+                }
+        }
+    if (bitmap != null) Image(bitmap!!, description, modifier, contentScale = ContentScale.Crop)
+    else Box(modifier.background(Brush.linearGradient(listOf(Panel, Color(0xFF34433A)))))
+}
+
+@Composable
+fun ProductImage(name: String, modifier: Modifier = Modifier, description: String? = null) {
+    val source = productPhotoSource(name)
+    if (!uploadedProductImage(name)) {
+        Photo(source, modifier, description)
+        return
+    }
+    val bitmap by
+        produceState<ImageBitmap?>(null, source) {
+            value =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                            val connection = URL(source).openConnection() as HttpURLConnection
+                            try {
+                                connection.connectTimeout = 8000
+                                connection.readTimeout = 10000
+                                connection.instanceFollowRedirects = false
+                                require(connection.responseCode == 200)
+                                val bytes =
+                                    connection.inputStream.use { input ->
+                                        ByteArrayOutputStream().use { out ->
+                                            val buffer = ByteArray(8192)
+                                            var read = input.read(buffer)
+                                            while (read != -1) {
+                                                require(out.size() + read <= 4194304)
+                                                out.write(buffer, 0, read)
+                                                read = input.read(buffer)
+                                            }
+                                            out.toByteArray()
+                                        }
+                                    }
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                            } finally {
+                                connection.disconnect()
+                            }
+                        }
+                        .getOrNull()
                 }
         }
     if (bitmap != null) Image(bitmap!!, description, modifier, contentScale = ContentScale.Crop)

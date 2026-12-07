@@ -28,9 +28,11 @@ import com.ctfly.app.database.remote.eventId
 import com.ctfly.app.database.remote.leaveRequestId
 import com.ctfly.app.database.remote.orderId
 import com.ctfly.app.database.remote.productId
+import com.ctfly.app.database.remote.resourceId
 import com.ctfly.app.database.remote.shiftId
 import com.ctfly.app.database.remote.text
 import com.ctfly.app.domain.CafeZone
+import com.ctfly.app.domain.VenueDirectory
 import com.ctfly.app.domain.StaffDateFilter
 import com.ctfly.app.domain.dateLabel
 import com.ctfly.app.domain.historyDateLabel
@@ -41,7 +43,9 @@ import com.ctfly.app.ui.common.AppIcon
 import com.ctfly.app.ui.common.AppText
 import com.ctfly.app.ui.common.Aqua
 import com.ctfly.app.ui.common.Chip
+import com.ctfly.app.ui.common.EmptyState
 import com.ctfly.app.ui.common.Eyebrow
+import com.ctfly.app.ui.common.FilterRow
 import com.ctfly.app.ui.common.Lime
 import com.ctfly.app.ui.common.Muted
 import com.ctfly.app.ui.common.Orange
@@ -58,6 +62,7 @@ import com.ctfly.app.ui.staff.common.shareText
 import com.ctfly.app.ui.staff.history.StaffRecordFooter
 import com.ctfly.app.ui.staff.history.rememberStaffRecords
 import java.time.LocalDate
+import org.json.JSONObject
 
 @Composable
 fun ManagementScreen(vm: AppViewModel) {
@@ -115,7 +120,41 @@ fun ManagementScreen(vm: AppViewModel) {
                         AppText("Add PC / lounge space")
                     }
                 }
-                items(vm.rows("resources").filter { it.text("status") != "Retired" }) { r ->
+                val spaces = vm.rows("resources").filter { it.text("status") != "Retired" }
+                val kinds =
+                    spaces
+                        .map { it.text("kind") }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .sortedBy { kind ->
+                            val index = VenueDirectory.kinds.indexOf(kind)
+                            if (index < 0) Int.MAX_VALUE else index
+                        }
+                val storedKind = vm.field("spaceKind", "All")
+                val kind =
+                    if (storedKind == "All" || storedKind in kinds) storedKind else "All"
+                val visible = spaces.filter { kind == "All" || it.text("kind") == kind }
+                item {
+                    FilterRow(
+                        listOf("All") + kinds.map { VenueDirectory.label(it) },
+                        if (kind == "All") "All" else VenueDirectory.label(kind),
+                    ) { label ->
+                        vm.set(
+                            "spaceKind",
+                            if (label == "All") "All"
+                            else kinds.find { VenueDirectory.label(it) == label } ?: "All",
+                        )
+                    }
+                }
+                if (visible.isEmpty()) {
+                    item {
+                        EmptyState(
+                            "No spaces of this type",
+                            "Choose another type, or add a space.",
+                        )
+                    }
+                } else {
+                    items(visible, key = { "space-${it.resourceId()}" }) { r ->
                     SurfaceCard {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             AppText(
@@ -128,12 +167,13 @@ fun ManagementScreen(vm: AppViewModel) {
                             }
                         }
                         AppText(
-                            "${r.text("kind")} · ${money(r.optInt("rate"))}/hr · ${r.text("status")}",
+                            "${VenueDirectory.label(r.text("kind"))} · ${money(r.optInt("rate"))}/hr · ${r.text("status")}",
                             color = Muted,
                         )
                         TextButton(onClick = { vm.openForm("save_resource", r) }) {
                             AppText("Edit space")
                         }
+                    }
                     }
                 }
             }
@@ -150,7 +190,6 @@ fun ManagementScreen(vm: AppViewModel) {
                                                 ?: "1"),
                                         "threshold" to "5",
                                         "active" to "true",
-                                        "image" to "iced_coffee",
                                     ),
                                 )
                             }
@@ -162,7 +201,66 @@ fun ManagementScreen(vm: AppViewModel) {
                         }
                     }
                 }
-                items(vm.rows("products").filter { it.optBoolean("active", true) }) { p ->
+                val categories = vm.rows("categories")
+                val categoryNames = categories.map { it.text("name") }
+                item { SectionTitle("Categories") }
+                items(categories, key = { "category-${it.categoryId()}" }) { category ->
+                    val used =
+                        vm.rows("products").any { it.text("category_id") == category.categoryId() }
+                    SurfaceCard {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AppText(
+                                category.text("name"),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (used) AppText("Used by products", color = Muted, fontSize = 12.sp)
+                            else
+                                RubbishButton(!vm.busy) {
+                                    vm.confirmDelete(
+                                        category.text("name"),
+                                        "delete_category",
+                                        category,
+                                    )
+                                }
+                        }
+                        TextButton(onClick = { vm.openForm("save_category", category) }) {
+                            AppText("Edit")
+                        }
+                    }
+                }
+                val storedCategory = vm.field("inventoryCategory", "All")
+                val category =
+                    if (storedCategory == "All" || storedCategory in categoryNames) storedCategory
+                    else "All"
+                val categoryId = categories.find { it.text("name") == category }?.categoryId()
+                val products =
+                    vm.rows("products").filter { product ->
+                        product.optBoolean("active", true) &&
+                            (category == "All" || product.text("category_id") == categoryId)
+                    }
+                item {
+                    FilterRow(listOf("All") + categoryNames, category) {
+                        vm.set("inventoryCategory", it)
+                    }
+                }
+                if (products.isEmpty()) {
+                    item {
+                        EmptyState(
+                            "No products in this category",
+                            "Choose another category, or add a product.",
+                        )
+                    }
+                } else {
+                    items(products, key = { "product-${it.productId()}" }) { p ->
+                    val categoryName =
+                        categories
+                            .find { it.categoryId() == p.text("category_id") }
+                            ?.text("name")
+                            .orEmpty()
                     SurfaceCard {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             AppText(
@@ -175,7 +273,9 @@ fun ManagementScreen(vm: AppViewModel) {
                             }
                         }
                         AppText(
-                            "${money(p.optInt("price"))} · ${p.optInt("stock")} in stock",
+                            listOf(categoryName, money(p.optInt("price")), "${p.optInt("stock")} in stock")
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · "),
                             color = Muted,
                         )
                         if (p.optInt("stock") <= p.optInt("threshold")) Chip("Low stock", Orange)
@@ -199,18 +299,55 @@ fun ManagementScreen(vm: AppViewModel) {
                             }
                         }
                     }
+                    }
                 }
-                item { SectionTitle("Stock movements") }
+                val productIds =
+                    vm.rows("products")
+                        .filter { category == "All" || it.text("category_id") == categoryId }
+                        .map { it.productId() }
+                        .toSet()
+                val movements =
+                    vm.rows("stock_records")
+                        .onStaffDay(vm, "stockHistoryDay", "created_at")
+                        .filter { category == "All" || it.text("product_id") in productIds }
+                val unitsIn = movements.sumOf { it.optInt("quantity").coerceAtLeast(0) }
+                val unitsOut = movements.sumOf { (-it.optInt("quantity")).coerceAtLeast(0) }
+                item {
+                    SectionTitle("Stock movements", "Restocks, sales and returned stock")
+                }
                 item {
                     StaffDateFilter(vm, "stockHistoryDay", "Stock movement date · Malaysia time")
                 }
-                items(vm.rows("stock_records").onStaffDay(vm, "stockHistoryDay", "created_at")) { s
-                    ->
-                    AppText(
-                        "${historyDateLabel(s.text("created_at"))} · ${s.optInt("quantity")} · ${vm.rows("products").find{it.productId()==s.text("product_id")}?.text("name")} · ${s.text("reason").replace("Released test checkout hold", "Released checkout hold")}",
-                        color = Muted,
-                        fontSize = 12.sp,
-                    )
+                item {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Stat("$unitsIn", "Units in", Lime, Modifier.weight(1f))
+                        Stat("$unitsOut", "Units out", Orange, Modifier.weight(1f))
+                        Stat("${movements.size}", "Records", Aqua, Modifier.weight(1f))
+                    }
+                }
+                if (movements.isEmpty()) {
+                    item {
+                        EmptyState(
+                            "No stock movements",
+                            if (category == "All") "Try another date, or restock a product."
+                            else "No movements for this category on the selected date.",
+                        )
+                    }
+                } else {
+                    items(
+                        movements,
+                        key = {
+                            "movement-" +
+                                it.text("stock_id").ifBlank {
+                                    "${it.text("product_id")}-${it.text("created_at")}-${it.optInt("quantity")}"
+                                }
+                        },
+                    ) { record ->
+                        StockMovementCard(vm, record)
+                    }
                 }
             }
             "Events" -> {
@@ -649,5 +786,55 @@ private fun AdminModulesScreen(vm: AppViewModel) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StockMovementCard(vm: AppViewModel, record: JSONObject) {
+    val qty = record.optInt("quantity")
+    val inbound = qty >= 0
+    val product =
+        vm.rows("products")
+            .find { it.productId() == record.text("product_id") }
+            ?.text("name")
+            .orEmpty()
+            .ifBlank { "Unknown product" }
+    SurfaceCard {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip(if (inbound) "Stock in" else "Stock out", if (inbound) Lime else Orange)
+                AppText(product, fontWeight = FontWeight.Bold)
+                AppText(stockReasonLabel(record.text("reason")), color = Muted, fontSize = 13.sp)
+                AppText(
+                    historyDateLabel(record.text("created_at")),
+                    color = Muted,
+                    fontSize = 12.sp,
+                )
+            }
+            AppText(
+                if (inbound) "+$qty" else "$qty",
+                color = if (inbound) Lime else Orange,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                localize = false,
+            )
+        }
+    }
+}
+
+private fun stockReasonLabel(reason: String): String {
+    val cleaned = reason.replace("Released test checkout hold", "Released checkout hold")
+    return when {
+        cleaned.startsWith("Order ") ->
+            "Sold · order #${cleaned.removePrefix("Order ").trim().take(8)}"
+        cleaned == "Cancelled order" -> "Returned · cancelled order"
+        cleaned == "Released checkout hold" -> "Returned · checkout hold released"
+        cleaned == "Opening stock" -> "Opening stock"
+        cleaned.isBlank() -> "Restock"
+        else -> "Restock · $cleaned"
     }
 }

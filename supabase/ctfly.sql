@@ -697,9 +697,9 @@ begin
     update tickets set status='Open',resolution='' where ticket_id=tk.ticket_id;
    else raise exception 'This issue cannot be changed. Resolution requires a note and the assigned staff member.'; end if;
   end if;
- elsif p_action in ('save_resource','save_product','restock','save_event','save_reward','save_category','schedule','weekly_roster','void_bill','member_profile','cancel_shift','leave_decision','member_status','bracket','winner') then
+ elsif p_action in ('save_resource','save_product','restock','save_event','save_reward','save_category','delete_category','schedule','weekly_roster','void_bill','member_profile','cancel_shift','leave_decision','member_status','bracket','winner') then
   if me.role<>'admin' then raise exception 'Manager access required.'; end if;
-  bid:=nullif(coalesce(case p_action when 'save_resource' then p_data->>'resource_id' when 'save_category' then p_data->>'category_id' when 'save_product' then p_data->>'product_id' when 'restock' then p_data->>'product_id' when 'save_event' then p_data->>'event_id' when 'save_reward' then p_data->>'reward_id' else null end,p_data->>'id'),'')::bigint;
+  bid:=nullif(coalesce(case p_action when 'save_resource' then p_data->>'resource_id' when 'save_category' then p_data->>'category_id' when 'delete_category' then p_data->>'category_id' when 'save_product' then p_data->>'product_id' when 'restock' then p_data->>'product_id' when 'save_event' then p_data->>'event_id' when 'save_reward' then p_data->>'reward_id' else null end,p_data->>'id'),'')::bigint;
   if p_action='save_resource' then
    if bid is not null then
     perform 1 from resources where resource_id=bid for update;
@@ -709,6 +709,12 @@ begin
   elsif p_action='save_category' then
    if bid is null then insert into categories(name) values(trim(p_data->>'name'));
    else update categories set name=trim(p_data->>'name') where category_id=bid; end if;
+  elsif p_action='delete_category' then
+   if bid is null then raise exception 'Choose a category.'; end if;
+   if exists(select 1 from products where category_id=bid) then raise exception 'This category still has products. Move or remove them before deleting it.'; end if;
+   delete from categories where category_id=bid;
+   if not found then raise exception 'Category no longer exists. Refresh the list.'; end if;
+   result:=jsonb_build_object('message','Category deleted.');
   elsif p_action='save_product' then
    if bid is null then insert into products(category_id,name,price,stock,threshold,image) values((p_data->>'category_id')::bigint,p_data->>'name',(p_data->>'price')::int,0,(p_data->>'threshold')::int,p_data->>'image');
    else update products set category_id=(p_data->>'category_id')::bigint,name=p_data->>'name',price=(p_data->>'price')::int,threshold=(p_data->>'threshold')::int,image=p_data->>'image',active=(p_data->>'active')::boolean where product_id=bid; end if;
@@ -1590,6 +1596,7 @@ end if;end $$;
 -- Public read-only posters; uploads are validated and performed by the staff-authenticated Edge Function.
 do $$ begin if to_regclass('storage.buckets') is not null then
  insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types) values('event-posters','event-posters',true,4194304,array['image/jpeg']) on conflict(id) do nothing;
+ insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types) values('product-images','product-images',true,4194304,array['image/jpeg']) on conflict(id) do nothing;
 end if;end $$;
 -- Local database tests omit unavailable extensions; the hosted project has pg_net and pg_cron.
 do $$ begin if exists(select 1 from pg_available_extensions where name='pg_net') then create extension if not exists pg_net with schema extensions;end if;end $$;
