@@ -26,6 +26,11 @@ fun RubbishButton(
 
 fun AppViewModel.confirmDelete(label: String, action: String, row: JSONObject) {
     val body = JSONObject(row.toString())
+    val serverAction =
+        when (action) {
+            "save_reward" -> "delete_reward"
+            else -> action
+        }
     when (action) {
         "save_resource" -> {
             body.put("status", "Retired")
@@ -35,12 +40,11 @@ fun AppViewModel.confirmDelete(label: String, action: String, row: JSONObject) {
                     body.text("description").padEnd(3, '.').ifBlank { "Retired space" },
                 )
         }
-        "save_product",
-        "save_reward" -> body.put("active", false)
+        "save_product" -> body.put("active", false)
         "save_event" -> body.put("status", "Cancelled")
     }
     set("deleteLabel", label)
-    set("deleteAction", action)
+    set("deleteAction", serverAction)
     set("deleteBody", body.toString())
     set("dialog", "deleteItem")
 }

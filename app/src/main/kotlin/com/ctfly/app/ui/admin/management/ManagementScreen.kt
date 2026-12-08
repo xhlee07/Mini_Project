@@ -29,6 +29,7 @@ import com.ctfly.app.database.remote.leaveRequestId
 import com.ctfly.app.database.remote.orderId
 import com.ctfly.app.database.remote.productId
 import com.ctfly.app.database.remote.resourceId
+import com.ctfly.app.database.remote.rewardId
 import com.ctfly.app.database.remote.shiftId
 import com.ctfly.app.database.remote.text
 import com.ctfly.app.domain.CafeZone
@@ -581,7 +582,10 @@ fun ManagementScreen(vm: AppViewModel) {
                         AppText("Create reward")
                     }
                 }
-                items(vm.rows("rewards").filter { it.optBoolean("active", true) }) { r ->
+                items(
+                    vm.rows("rewards").filter { !it.optBoolean("removed") },
+                    key = { "reward-${it.rewardId()}" },
+                ) { r ->
                     SurfaceCard {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             AppText(
@@ -597,6 +601,7 @@ fun ManagementScreen(vm: AppViewModel) {
                             "${r.optInt("points")} points · ${r.optInt("stock")} left",
                             color = Muted,
                         )
+                        if (!r.optBoolean("active", true)) Chip("Unavailable", Orange)
                         TextButton(onClick = { vm.openForm("save_reward", r) }) {
                             AppText("Edit reward")
                         }

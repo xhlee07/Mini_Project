@@ -36,11 +36,14 @@ import androidx.compose.ui.window.DialogProperties
 import com.ctfly.app.database.remote.profileId
 import com.ctfly.app.database.remote.rows
 import com.ctfly.app.database.remote.categoryId
+import com.ctfly.app.database.remote.productId
+import com.ctfly.app.database.remote.rewardId
 import com.ctfly.app.database.remote.text
 import com.ctfly.app.domain.CafeZone
 import com.ctfly.app.domain.VenueDirectory
 import com.ctfly.app.domain.moneyInputSen
 import com.ctfly.app.domain.parseFormTimestamp
+import com.ctfly.app.domain.similarNameTaken
 import com.ctfly.app.domain.validateFormFields
 import com.ctfly.app.state.AppViewModel
 import com.ctfly.app.ui.staff.common.assignableStaff
@@ -516,9 +519,42 @@ fun EditorDialog(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
                     )
                 val addingProduct =
                     type == "save_product" && payload.text("product_id").isBlank()
+                val duplicateName =
+                    when (type) {
+                        "save_category" ->
+                            similarNameTaken(
+                                vm.rows("categories").map { it.categoryId() to it.text("name") },
+                                payload.text("name"),
+                                payload.text("category_id"),
+                            )
+                        "save_product" ->
+                            similarNameTaken(
+                                vm.rows("products").map { it.productId() to it.text("name") },
+                                payload.text("name"),
+                                payload.text("product_id"),
+                            )
+                        "save_reward" ->
+                            similarNameTaken(
+                                vm.rows("rewards").map { it.rewardId() to it.text("name") },
+                                payload.text("name"),
+                                payload.text("reward_id"),
+                            )
+                        else -> false
+                    }
                 if (addingProduct && !uploadedProductImage(payload.text("image")))
                     vm.invalid("Upload a product photo from your phone.")
                 else if (errors.isNotEmpty()) vm.invalid(errors.joinToString("\n"))
+                else if (duplicateName)
+                    vm.invalid(
+                        when (type) {
+                            "save_product" ->
+                                "Product name: this name or code is already in use. Choose another."
+                            "save_reward" ->
+                                "Reward name: this name or code is already in use. Choose another."
+                            else ->
+                                "Category name: this name or code is already in use. Choose another."
+                        }
+                    )
                 else {
                     if (type == "save_product")
                         payload.put("stock", payload.optInt("stock").toString())

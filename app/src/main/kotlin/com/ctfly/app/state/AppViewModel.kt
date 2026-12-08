@@ -1052,6 +1052,27 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
             }
     }
 
+    private fun requirePhone(phone: String): String {
+        val trimmed = phone.trim()
+        require(trimmed.isNotEmpty()) { "Enter your phone number." }
+        require(trimmed.matches(Regex("^[0-9]{10,11}$"))) {
+            "Enter a phone number of 10 or 11 digits."
+        }
+        return trimmed
+    }
+
+    private fun rejectWeakPassword(confirm: String) {
+        val strong =
+            password.length >= 8 &&
+                password.any { it.isUpperCase() } &&
+                password.any { it.isLowerCase() } &&
+                password.any { !it.isLetterOrDigit() && !it.isWhitespace() }
+        require(strong) {
+            "Password must be at least 8 characters and include uppercase, lowercase, and a special character."
+        }
+        require(password == confirm) { "Passwords do not match." }
+    }
+
     fun authenticate() = run {
         val email = field("email").trim()
         val mode = field("authMode", "login")
@@ -1069,14 +1090,13 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                     "Staff accounts are provisioned by the administrator."
                 }
                 require(field("name").trim().length >= 2) { "Enter your name." }
+                val phone = requirePhone(field("phone"))
                 val dob =
                     field("dob").ifBlank { LocalDate.now(CafeZone).minusYears(18).toString() }
                 if (field("dob").isBlank()) set("dob", dob)
                 require(adult(dob)) { "You must be 18 or older. Choose your birth date." }
-                require(password.length >= 8 && password == confirmPassword) {
-                    "Use at least 8 characters and match both passwords."
-                }
-                if (api.signup(email, password, field("name").trim(), dob, field("phone")))
+                rejectWeakPassword(confirmPassword)
+                if (api.signup(email, password, field("name").trim(), dob, phone))
                     finishLogin()
                 else {
                     set("code", "")
@@ -1103,9 +1123,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                 } else finishLogin()
             }
             "reset" -> {
-                require(password.length >= 8 && password == confirmPassword) {
-                    "Use at least 8 characters and match both passwords."
-                }
+                rejectWeakPassword(confirmPassword)
                 api.newPassword(password)
                 finishLogin()
             }
@@ -1274,6 +1292,10 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         }
         run {
             validationError = ""
+            if (name == "profile" || name == "member_profile") {
+                require(body.optString("name").trim().length >= 2) { "Enter your name." }
+                requirePhone(body.optString("phone"))
+            }
             // Keep the request ID on uncertain transport failures. Retrying the same action is
             // safe.
             val signature = body.toString()

@@ -19,6 +19,7 @@ globalThis.fetch=async (input:RequestInfo|URL,init?:RequestInit)=>{
  if(url.endsWith('/ctfly_snapshot'))return Response.json({profile:{role:headers.get('X-CTFLY-Session')==='customer'?'customer':'staff',active:true}});
  if(url.includes('/storage/v1/object/')){if(headers.get('apikey')!=='sb_secret_fixture'||headers.has('Authorization'))throw Error('Storage service key handling incorrect');uploaded=true;return Response.json({});}
  if(url.endsWith('/ctfly_issue_recovery')){const b=JSON.parse(String(init?.body));if(headers.get('apikey')!=='sb_secret_fixture')return Response.json({message:'Not allowed'},{status:401});recoveryCalls++;return Response.json(b.p_email==='member@example.com'?{status:'issued',code:'654321'}:{status:'absent'});}
+ if(url.endsWith('/rpc/ctfly_signup')){const b=JSON.parse(String(init?.body));if(headers.get('apikey')!=='sb_secret_fixture')return Response.json({message:'Not allowed'},{status:401});if(b.p_email==='taken@example.com')return Response.json({message:'An account with this email already exists.'},{status:400});return Response.json({message:'Check your email for your verification code.'});}
  if(url.endsWith('/ctfly_issue_signup')){const b=JSON.parse(String(init?.body));if(headers.get('apikey')!=='sb_secret_fixture')return Response.json({message:'Not allowed'},{status:401});signupCalls++;if(b.p_email==='taken@example.com')return Response.json({message:'An account with this email already exists.'},{status:400});return Response.json({status:'issued',code:'123456'});}
  if(url.endsWith('/ctfly_issue_signup_resend')){const b=JSON.parse(String(init?.body));if(headers.get('apikey')!=='sb_secret_fixture')return Response.json({message:'Not allowed'},{status:401});resendSignupCalls++;return Response.json(b.p_email==='new@example.com'?{status:'issued',code:'234567'}:{status:'absent'});}
  if(url.endsWith('/ctfly_receipt_worker')){const b=JSON.parse(String(init?.body));if(b.p_secret!=='private-fixture-secret')return Response.json({message:'Worker authentication failed'},{status:400});recipientArgument=Boolean(b.p_data.email);if(b.p_operation==='claim')return Response.json([{email:'member@example.com',bill:{id:'fixture-bill-1',kind:'Booking',created_at:'2026-10-14T02:00:00Z',status:'Paid',environment:'test',method:'Test TNG',subtotal:1200,discount:0,total:1200,points:12,details:{activity:'PC',duration_minutes:120,customer_name:failPdf?'Άννα':'Customer'}}}]);if(b.p_operation==='result')mailResults.push(b.p_data);return Response.json({configured:mailConfigured});}
@@ -42,7 +43,13 @@ check(invalidRecovery.status===400,'Recovery rejects an invalid email');
 const unconfigured=await call({operation:'recovery',email:'member@example.com'});
 const unconfiguredBody=await unconfigured.json();
 check(unconfigured.status===503&&unconfiguredBody.message==='Email delivery is not configured.'&&!JSON.stringify(unconfiguredBody).includes('654321')&&recoveryCalls===0,'Recovery does not reveal a code when mail is not configured');
-const unconfiguredSignup=await call({operation:'signup',email:'new@example.com',password:'Password123',name:'New Player',dob:'2000-01-01',phone:''});
+const weakSignup=await call({operation:'signup',email:'new@example.com',password:'Password123',name:'New Player',dob:'2000-01-01',phone:'0123456789'});
+check(weakSignup.status===400&&(await weakSignup.json()).message==='Password must be at least 8 characters and include uppercase, lowercase, and a special character.'&&signupCalls===0,'Signup rejects a password without a special character');
+const blankPhone=await call({operation:'signup',email:'new@example.com',password:'Password1!',name:'New Player',dob:'2000-01-01',phone:' '});
+check(blankPhone.status===400&&(await blankPhone.json()).message==='Enter your phone number.'&&signupCalls===0,'Signup requires a phone number');
+const shortPhone=await call({operation:'signup',email:'new@example.com',password:'Password1!',name:'New Player',dob:'2000-01-01',phone:'012345678'});
+check(shortPhone.status===400&&(await shortPhone.json()).message==='Enter a phone number of 10 or 11 digits.'&&signupCalls===0,'Signup rejects a phone number outside 10 to 11 digits');
+const unconfiguredSignup=await call({operation:'signup',email:'new@example.com',password:'Password1!',name:'New Player',dob:'2000-01-01',phone:'0123456789'});
 const unconfiguredSignupBody=await unconfiguredSignup.json();
 check(unconfiguredSignup.status===503&&unconfiguredSignupBody.message==='Email delivery is not configured.'&&signupCalls===0,'Signup fails fast when mail is not configured');
 check((await call({operation:'dispatch'},{'X-Receipt-Worker':'wrong'})).status===403,'Wrong worker secret denied');
@@ -57,9 +64,9 @@ const sentBody=await sent.json();
 check(sent.status===200&&sentBody.message==='If an account exists, a recovery code has been sent to that email.'&&!JSON.stringify(sentBody).includes('654321'),'Recovery response hides the code');
 check(sentMail?.to?.[0]==='member@example.com'&&sentMail?.subject==='Your CTFLY recovery code'&&String(sentMail?.text).includes('654321')&&!sentMail?.html.includes('cid:ctfly-logo'),'Recovery code is emailed to the registered address');
 sentMail=undefined;
-const takenSignup=await call({operation:'signup',email:'taken@example.com',password:'Password123',name:'New Player',dob:'2000-01-01',phone:''});
+const takenSignup=await call({operation:'signup',email:'taken@example.com',password:'Password1!',name:'New Player',dob:'2000-01-01',phone:'0123456789'});
 check(takenSignup.status===400&&(await takenSignup.json()).message==='An account with this email already exists.'&&!sentMail,'Duplicate signup returns validation error without emailing');
-const newSignup=await call({operation:'signup',email:'New@Example.com',password:'Password123',name:'New Player',dob:'2000-01-01',phone:''});
+const newSignup=await call({operation:'signup',email:'New@Example.com',password:'Password1!',name:'New Player',dob:'2000-01-01',phone:'0123456789'});
 const newSignupBody=await newSignup.json();
 check(newSignup.status===200&&!('access_token' in newSignupBody)&&!JSON.stringify(newSignupBody).includes('123456')&&newSignupBody.message==='Check your email for your verification code.','Signup requires verification and hides the code');
 check(sentMail?.to?.[0]==='new@example.com'&&sentMail?.subject==='CTFLY · Confirm your email'&&String(sentMail?.text).includes('123456')&&String(sentMail?.html).includes('CTFLY · Join the club')&&String(sentMail?.html).includes('123456'),'Signup verification email uses CTFLY template with 6-digit code');

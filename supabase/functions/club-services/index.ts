@@ -68,19 +68,33 @@ function signupHtml(code:string){
 function recoveryHtml(code:string){
  return '<div style="background:#0b1013;color:#f4f7f8;font-family:Arial,sans-serif;padding:32px;border-radius:20px"><h2 style="color:#c6f56b">CTFLY · Get back in the game</h2><p>Enter this recovery code in CTFLY, then choose a new password:</p><p style="font-size:32px;font-weight:bold;letter-spacing:8px">'+code+'</p><p>This code expires in 15 minutes and can only be used once. If you did not request a password reset, ignore this email.</p></div>';
 }
+function signupAccountError(body:{password?:unknown;name?:unknown;phone?:unknown}){
+ const password=String(body.password??'');
+ const name=String(body.name??'').trim();
+ const phone=String(body.phone??'').trim();
+ if(name.length<2||name.length>80)return 'Enter your name.';
+ if(!phone)return 'Enter your phone number.';
+ if(!/^[0-9]{10,11}$/.test(phone))return 'Enter a phone number of 10 or 11 digits.';
+ if(password.length<8||!/[A-Z]/.test(password)||!/[a-z]/.test(password)||!/[^A-Za-z0-9\s]/.test(password))
+  return 'Password must be at least 8 characters and include uppercase, lowercase, and a special character.';
+ return '';
+}
 async function signupMail(body:{email?:unknown;password?:unknown;name?:unknown;dob?:unknown;phone?:unknown}){
  const email=String(body.email??'').trim().toLowerCase();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({message:'Enter a valid email address.'},400);
+ const accountError=signupAccountError(body);
+ if(accountError)return json({message:accountError},400);
  if(!mailReady())return json({message:'Email delivery is not configured.'},503);
  let issued:{status?:string;code?:string};
  try{
-  issued=await rpc('ctfly_issue_signup',{
+  await rpc('ctfly_signup',{
    p_email:email,
    p_password:String(body.password??''),
-   p_name:String(body.name??''),
+   p_name:String(body.name??'').trim(),
    p_dob:String(body.dob??''),
-   p_phone:String(body.phone??''),
-  },admin) as {status?:string;code?:string};
+   p_phone:String(body.phone??'').trim(),
+  },admin);
+  issued=await rpc('ctfly_issue_signup',{p_email:email},admin) as {status?:string;code?:string};
  }catch(e){
   return json({message:e instanceof Error?e.message:'Unable to create account.'},400);
  }

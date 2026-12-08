@@ -46,6 +46,14 @@ fun moneyInputSen(value: String): Int? =
         }
         .getOrNull()
 
+fun similarNameTaken(existing: List<Pair<String, String>>, name: String, currentId: String): Boolean {
+    val wanted = name.trim()
+    if (wanted.isEmpty()) return false
+    return existing.any { (id, saved) ->
+        id != currentId && saved.trim().equals(wanted, ignoreCase = true)
+    }
+}
+
 fun validateFormFields(
     type: String,
     values: Map<String, String>,

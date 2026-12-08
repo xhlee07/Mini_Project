@@ -11,6 +11,33 @@ create table public.profiles (
  dob date not null, role text not null default 'customer' check(role in ('customer','staff','admin')),
  points int not null default 0 check(points>=0), spent int not null default 0 check(spent>=0),
  active boolean not null default true, created_at timestamptz not null default now());
+create or replace function public.guard_profile_identity() returns trigger
+language plpgsql security definer set search_path=public, pg_temp as $$
+begin
+ new.name:=btrim(new.name);
+ new.phone:=btrim(coalesce(new.phone,''));
+ if new.role='customer' and (length(new.name)<2 or length(new.name)>80) then
+  raise exception 'Enter your name.';
+ end if;
+ if new.role='customer' and new.phone='' then
+  raise exception 'Enter your phone number.';
+ end if;
+ if new.phone<>'' and new.phone !~ '^[0-9]{10,11}$' then
+  raise exception 'Enter a phone number of 10 or 11 digits.';
+ end if;
+ if new.name<>'' and exists(select 1 from public.profiles where profile_id is distinct from new.profile_id and btrim(name)=new.name) then
+  raise exception 'This name is already registered.';
+ end if;
+ if new.phone<>'' and exists(select 1 from public.profiles where profile_id is distinct from new.profile_id and lower(btrim(phone))=lower(new.phone)) then
+  raise exception 'This phone number is already registered.';
+ end if;
+ return new;
+end $$;
+revoke all on function public.guard_profile_identity() from public, anon, authenticated;
+drop trigger if exists guard_profile_identity on public.profiles;
+create trigger guard_profile_identity
+ before insert or update of name, phone, role on public.profiles
+ for each row execute function public.guard_profile_identity();
 -- Customer and staff role records hold the account email and password hash.
 -- Profile ID is the shared application key. Supabase auth.users is not used.
 create table public."User" (
@@ -115,7 +142,7 @@ create table public.bookings (
  created_at timestamptz not null default now(), check(ends_at>starts_at),
  exclude using gist(resource_id with =, tstzrange(starts_at,ends_at,'[)') with &&)
  where(status in ('Reserved','Confirmed','Active')));
-create table public.categories(category_id bigint generated always as identity primary key, name text not null unique);
+create table public.categories(category_id bigint generated always as identity primary key, name text not null);
 create table public.products (
  product_id bigint generated always as identity primary key, category_id bigint not null references public.categories(category_id),
  name text not null, price int not null check(price>=0), stock int not null check(stock>=0),
@@ -146,7 +173,37 @@ create table public.bills(bill_id uuid primary key default gen_random_uuid(), us
 create unique index one_paid_bill on public.bills(kind,source_id) where status='Paid';
 create table public.booking_extensions(booking_extension_id uuid primary key default gen_random_uuid(), booking_id uuid not null references public.bookings(booking_id),
  minutes int not null check(minutes in (30,60)), amount int not null check(amount>=0), created_at timestamptz not null default now());
-create table public.rewards(reward_id bigint generated always as identity primary key, name text not null, points int not null check(points>0), stock int not null check(stock>=0), active boolean not null default true);
+create table public.rewards(reward_id bigint generated always as identity primary key, name text not null, points int not null check(points>0), stock int not null check(stock>=0), active boolean not null default true, removed boolean not null default false);
+create unique index categories_name_similar on public.categories (lower(btrim(name)));
+create unique index products_name_similar on public.products (lower(btrim(name)));
+create unique index rewards_name_similar on public.rewards (lower(btrim(name))) where not removed;
+create or replace function public.guard_catalog_name() returns trigger
+language plpgsql set search_path=public, pg_temp as $$
+declare taken boolean:=false; label text;
+begin
+ new.name:=btrim(coalesce(new.name,''));
+ if tg_table_name='categories' then
+  label:='Category name';
+  select exists(select 1 from public.categories where category_id is distinct from new.category_id and lower(btrim(name))=lower(new.name)) into taken;
+ elsif tg_table_name='products' then
+  label:='Product name';
+  select exists(select 1 from public.products where product_id is distinct from new.product_id and lower(btrim(name))=lower(new.name)) into taken;
+ else
+  label:='Reward name';
+  select exists(select 1 from public.rewards where reward_id is distinct from new.reward_id and not removed and lower(btrim(name))=lower(new.name)) into taken;
+ end if;
+ if taken then raise exception '%: this name or code is already in use. Choose another.', label; end if;
+ return new;
+end $$;
+drop trigger if exists guard_catalog_name on public.categories;
+drop trigger if exists guard_catalog_name on public.products;
+drop trigger if exists guard_catalog_name on public.rewards;
+create trigger guard_catalog_name before insert or update of name on public.categories
+ for each row execute function public.guard_catalog_name();
+create trigger guard_catalog_name before insert or update of name on public.products
+ for each row execute function public.guard_catalog_name();
+create trigger guard_catalog_name before insert or update of name on public.rewards
+ for each row execute function public.guard_catalog_name();
 create table public.redemptions(redeem_id uuid primary key default gen_random_uuid(), user_id uuid not null references public."User"(user_id),
  reward_id bigint not null references public.rewards(reward_id), name text not null, points int not null, status text not null default 'Pending', created_at timestamptz not null default now());
 create table public.points_transactions(point_id bigint generated always as identity primary key, user_id uuid not null references public."User"(user_id),
@@ -274,11 +331,26 @@ begin
  if normalized !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' then
   raise exception 'Enter a valid email address.';
  end if;
- if length(coalesce(p_password,''))<8 then
-  raise exception 'Use at least 8 characters and match both passwords.';
+ if length(coalesce(p_password,''))<8
+    or p_password !~ '[A-Z]'
+    or p_password !~ '[a-z]'
+    or p_password !~ '[^A-Za-z0-9[:space:]]' then
+  raise exception 'Password must be at least 8 characters and include uppercase, lowercase, and a special character.';
  end if;
  if length(btrim(coalesce(p_name,'')))<2 or length(btrim(p_name))>80 then
   raise exception 'Enter your name.';
+ end if;
+ if exists(select 1 from public.profiles where btrim(name)=btrim(p_name)) then
+  raise exception 'This name is already registered.';
+ end if;
+ if btrim(coalesce(p_phone,''))='' then
+  raise exception 'Enter your phone number.';
+ end if;
+ if btrim(p_phone) !~ '^[0-9]{10,11}$' then
+  raise exception 'Enter a phone number of 10 or 11 digits.';
+ end if;
+ if exists(select 1 from public.profiles where lower(btrim(phone))=lower(btrim(p_phone))) then
+  raise exception 'This phone number is already registered.';
  end if;
  begin
   birthday:=nullif(btrim(p_dob),'')::date;
@@ -294,7 +366,7 @@ begin
     or exists(select 1 from public.staff where lower(email)=normalized) then
   raise exception 'An account with this email already exists.';
  end if;
- insert into public.profiles(name,dob,phone,role) values(btrim(p_name),birthday,coalesce(p_phone,''),'customer') returning profile_id into pid;
+ insert into public.profiles(name,dob,phone,role) values(btrim(p_name),birthday,btrim(p_phone),'customer') returning profile_id into pid;
  update public."User" set email=normalized, password_hash=crypt(p_password, gen_salt('bf',10)),
   email_confirmed_at=now(), confirmed_at=now(), updated_at=now()
   where user_id=pid;
@@ -354,7 +426,12 @@ declare uid uuid; hashed text; changed boolean:=false;
 begin
  uid:=public.ctfly_uid();
  if uid is null then raise exception 'Please sign in.'; end if;
- if length(coalesce(p_password,''))<8 then raise exception 'Use at least 8 characters and match both passwords.'; end if;
+ if length(coalesce(p_password,''))<8
+    or p_password !~ '[A-Z]'
+    or p_password !~ '[a-z]'
+    or p_password !~ '[^A-Za-z0-9[:space:]]' then
+  raise exception 'Password must be at least 8 characters and include uppercase, lowercase, and a special character.';
+ end if;
  hashed:=crypt(p_password, gen_salt('bf',10));
  update public."User" set password_hash=hashed, recovery_code_hash=null, recovery_expires=null, updated_at=now() where user_id=uid;
  if found then changed:=true; end if;
@@ -441,7 +518,7 @@ create function public.ctfly_catalog() returns jsonb language sql security defin
  'products',coalesce((select jsonb_agg(p order by product_id) from products p where active),'[]'::jsonb),
  'categories',coalesce((select jsonb_agg(c order by category_id) from categories c),'[]'::jsonb),
  'events',coalesce((select jsonb_agg(e order by starts_at) from events e where status<>'Cancelled' and ends_at>now()),'[]'::jsonb),
- 'rewards',coalesce((select jsonb_agg(r order by reward_id) from rewards r where active),'[]'::jsonb));
+ 'rewards',coalesce((select jsonb_agg(r order by reward_id) from rewards r where active and not removed),'[]'::jsonb));
 $$;
 
 create function public.ctfly_snapshot() returns jsonb language plpgsql security definer set search_path=public, extensions, pg_temp as $$
@@ -482,7 +559,7 @@ begin
  'resources',(select coalesce(jsonb_agg(r order by resource_id),'[]'::jsonb) from resources r),
  'products',(select coalesce(jsonb_agg(p order by product_id),'[]'::jsonb) from products p),
  'events',(select coalesce(jsonb_agg(e order by starts_at),'[]'::jsonb) from events e),
- 'rewards',(select coalesce(jsonb_agg(r order by reward_id),'[]'::jsonb) from rewards r),
+ 'rewards',(select coalesce(jsonb_agg(r order by reward_id),'[]'::jsonb) from rewards r where not removed),
  'stock_records',(select coalesce(jsonb_agg(s order by created_at desc),'[]'::jsonb) from stock_records s)); end if;
  return result;
 end $$;
@@ -595,7 +672,7 @@ begin
   insert into points_transactions(user_id,points,reason) values(me.profile_id,-rw.points,'Redeemed '||rw.name);
  elsif p_action='profile' then
   update profiles set name=trim(p_data->>'name'),phone=left(p_data->>'phone',30) where profile_id=me.profile_id;
- elsif p_action in ('pay','extend_paid','check_in','end_session','order_status','collect_reward','clock','leave','task','task_done','checklist','handover','ack','ticket','claim','resolve','reopen') then
+ elsif p_action in ('pay','extend_paid','check_in','end_session','order_status','collect_reward','clock','leave','task','task_done','checklist','handover','delete_handover','ack','ticket','claim','resolve','reopen') then
   if me.role not in ('staff','admin') then raise exception 'Staff access required.'; end if;
   if p_action='pay' then
    sid:=(p_data->>'id')::uuid;
@@ -677,7 +754,19 @@ begin
     values(gen_random_uuid(),me.profile_id,(now() at time zone 'Asia/Kuala_Lumpur')::date,p_data->>'item'); end if;
   elsif p_action='handover' then
    if length(trim(p_data->>'title'))<2 or length(trim(p_data->>'note'))<2 then raise exception 'Enter a title and note.'; end if;
-   insert into handovers(staff_id,title,note,category) values(me.profile_id,p_data->>'title',p_data->>'note',p_data->>'category');
+   if nullif(coalesce(p_data->>'handover_id',p_data->>'id'),'') is null then
+    insert into handovers(staff_id,title,note,category) values(me.profile_id,p_data->>'title',p_data->>'note',p_data->>'category');
+   else
+    update handovers set title=trim(p_data->>'title'),note=trim(p_data->>'note'),category=p_data->>'category'
+     where handover_id=nullif(coalesce(p_data->>'handover_id',p_data->>'id'),'')::uuid and staff_id=me.profile_id;
+    if not found then raise exception 'You can only edit your own handover.'; end if;
+   end if;
+  elsif p_action='delete_handover' then
+   delete from handover_reads where handover_id=nullif(coalesce(p_data->>'handover_id',p_data->>'id'),'')::uuid
+    and exists(select 1 from handovers h where h.handover_id=handover_reads.handover_id and h.staff_id=me.profile_id);
+   delete from handovers where handover_id=nullif(coalesce(p_data->>'handover_id',p_data->>'id'),'')::uuid and staff_id=me.profile_id;
+   if not found then raise exception 'You can only delete your own handover.'; end if;
+   result:=jsonb_build_object('message','Handover deleted.');
   elsif p_action='ack' then
    if not exists(select 1 from handovers where handover_id=(p_data->>'id')::uuid and staff_id<>me.profile_id) then raise exception 'Acknowledge another colleague’s note.'; end if;
    insert into handover_reads values((p_data->>'id')::uuid,me.profile_id) on conflict do nothing;
@@ -697,9 +786,9 @@ begin
     update tickets set status='Open',resolution='' where ticket_id=tk.ticket_id;
    else raise exception 'This issue cannot be changed. Resolution requires a note and the assigned staff member.'; end if;
   end if;
- elsif p_action in ('save_resource','save_product','restock','save_event','save_reward','save_category','delete_category','schedule','weekly_roster','void_bill','member_profile','cancel_shift','leave_decision','member_status','bracket','winner') then
+ elsif p_action in ('save_resource','save_product','restock','save_event','save_reward','delete_reward','save_category','delete_category','schedule','weekly_roster','void_bill','member_profile','cancel_shift','leave_decision','member_status','bracket','winner') then
   if me.role<>'admin' then raise exception 'Manager access required.'; end if;
-  bid:=nullif(coalesce(case p_action when 'save_resource' then p_data->>'resource_id' when 'save_category' then p_data->>'category_id' when 'delete_category' then p_data->>'category_id' when 'save_product' then p_data->>'product_id' when 'restock' then p_data->>'product_id' when 'save_event' then p_data->>'event_id' when 'save_reward' then p_data->>'reward_id' else null end,p_data->>'id'),'')::bigint;
+  bid:=nullif(coalesce(case p_action when 'save_resource' then p_data->>'resource_id' when 'save_category' then p_data->>'category_id' when 'delete_category' then p_data->>'category_id' when 'save_product' then p_data->>'product_id' when 'restock' then p_data->>'product_id' when 'save_event' then p_data->>'event_id' when 'save_reward' then p_data->>'reward_id' when 'delete_reward' then p_data->>'reward_id' else null end,p_data->>'id'),'')::bigint;
   if p_action='save_resource' then
    if bid is not null then
     perform 1 from resources where resource_id=bid for update;
@@ -716,8 +805,8 @@ begin
    if not found then raise exception 'Category no longer exists. Refresh the list.'; end if;
    result:=jsonb_build_object('message','Category deleted.');
   elsif p_action='save_product' then
-   if bid is null then insert into products(category_id,name,price,stock,threshold,image) values((p_data->>'category_id')::bigint,p_data->>'name',(p_data->>'price')::int,0,(p_data->>'threshold')::int,p_data->>'image');
-   else update products set category_id=(p_data->>'category_id')::bigint,name=p_data->>'name',price=(p_data->>'price')::int,threshold=(p_data->>'threshold')::int,image=p_data->>'image',active=(p_data->>'active')::boolean where product_id=bid; end if;
+   if bid is null then insert into products(category_id,name,price,stock,threshold,image) values((p_data->>'category_id')::bigint,btrim(p_data->>'name'),(p_data->>'price')::int,0,(p_data->>'threshold')::int,p_data->>'image');
+   else update products set category_id=(p_data->>'category_id')::bigint,name=btrim(p_data->>'name'),price=(p_data->>'price')::int,threshold=(p_data->>'threshold')::int,image=p_data->>'image',active=(p_data->>'active')::boolean where product_id=bid; end if;
   elsif p_action='restock' then
    n:=(p_data->>'quantity')::int;
    if n not between 1 and 10000 then raise exception 'Quantity must be 1–10000.'; end if;
@@ -731,8 +820,13 @@ begin
     update events set name=p_data->>'name',game=p_data->>'game',starts_at=(p_data->>'starts_at')::timestamptz,ends_at=(p_data->>'ends_at')::timestamptz,fee=(p_data->>'fee')::int,capacity=(p_data->>'capacity')::int,status=p_data->>'status' where event_id=bid;
    end if;
   elsif p_action='save_reward' then
-   if bid is null then insert into rewards(name,points,stock) values(p_data->>'name',(p_data->>'points')::int,(p_data->>'stock')::int);
-   else update rewards set name=p_data->>'name',points=(p_data->>'points')::int,stock=(p_data->>'stock')::int,active=(p_data->>'active')::boolean where reward_id=bid; end if;
+   if bid is null then insert into rewards(name,points,stock) values(btrim(p_data->>'name'),(p_data->>'points')::int,(p_data->>'stock')::int);
+   else update rewards set name=btrim(p_data->>'name'),points=(p_data->>'points')::int,stock=(p_data->>'stock')::int,active=(p_data->>'active')::boolean where reward_id=bid and not removed; end if;
+  elsif p_action='delete_reward' then
+   if bid is null then raise exception 'Choose a reward.'; end if;
+   update rewards set removed=true, active=false where reward_id=bid and not removed;
+   if not found then raise exception 'Reward no longer exists. Refresh the list.'; end if;
+   result:=jsonb_build_object('message','Reward deleted.');
   elsif p_action='schedule' then
    uid:=coalesce(nullif(p_data->>'staff_id','')::uuid,nullif(p_data->>'user_id','')::uuid); st:=(p_data->>'starts_at')::timestamptz; en:=(p_data->>'ends_at')::timestamptz;
    if not exists(select 1 from profiles where profile_id=uid and active and role in ('staff','admin')) or en>st+interval '16 hours' or st<now() then raise exception 'Choose active staff and a future shift of at most 16 hours.'; end if;
@@ -1565,7 +1659,7 @@ do $$ declare def text;begin
  def:=regexp_replace(def,'if r.resource_id is null or r.status<>''Available''.*?Choose an available space, valid time and group size[.]''; end if;', 'if n<30 then raise exception ''Duration: minimum 30 minutes.'';end if;','s');
  def:=replace(def,'(r.rate*n+30)/60','((r.rate::bigint*n+30)/60)::int');
  def:=replace(def,'select * into ev from events where event_id=(p_data->>''event_id'')::bigint for update;', 'select * into ev from events where event_id=(p_data->>''event_id'')::bigint for update; if p_action=''register_event'' and coalesce(ev.registration_closes_at,ev.starts_at)<=now() then raise exception ''Registration closing date / time has passed.'';end if;');
- def:=replace(def,'exception when exclusion_violation', $patch$exception when unique_violation then raise exception '%: this name or code is already in use. Choose another.',case p_action when 'save_promotion' then 'Promo code' when 'save_resource' then 'Space name' when 'save_category' then 'Category name' else 'Selected entry' end; when invalid_text_representation then raise exception 'Selection: an item or number is invalid. Refresh and choose a listed option.'; when datetime_field_overflow or invalid_datetime_format then raise exception 'Date / time: choose a valid date, hour and minute.'; when foreign_key_violation then raise exception 'Selection: this item is no longer available. Refresh and select it again.'; when check_violation then raise exception 'Input range: one of the supplied values is outside its allowed range. Check the field limits.'; when exclusion_violation$patch$);
+ def:=replace(def,'exception when exclusion_violation', $patch$exception when unique_violation then raise exception '%: this name or code is already in use. Choose another.',case p_action when 'save_promotion' then 'Promo code' when 'save_resource' then 'Space name' when 'save_category' then 'Category name' when 'save_product' then 'Product name' when 'save_reward' then 'Reward name' else 'Selected entry' end; when invalid_text_representation then raise exception 'Selection: an item or number is invalid. Refresh and choose a listed option.'; when datetime_field_overflow or invalid_datetime_format then raise exception 'Date / time: choose a valid date, hour and minute.'; when foreign_key_violation then raise exception 'Selection: this item is no longer available. Refresh and select it again.'; when check_violation then raise exception 'Input range: one of the supplied values is outside its allowed range. Check the field limits.'; when exclusion_violation$patch$);
  def:=replace(def,'raise exception ''That time overlaps an existing booking, event or shift. Choose another time.'';', 'raise exception ''%: this time overlaps an existing %. Choose another start time.'',case p_action when ''book'' then ''Start time'' when ''save_event'' then ''Competition time'' else ''Shift time'' end,case p_action when ''book'' then ''reservation for this space'' when ''save_event'' then ''competition'' else ''shift for this staff member'' end;');
  execute def;
  def:=pg_get_functiondef('public.ctfly_catalog()'::regprocedure);def:=replace(def,'status<>''Cancelled''','status not in (''Cancelled'',''Draft'')');execute def;
