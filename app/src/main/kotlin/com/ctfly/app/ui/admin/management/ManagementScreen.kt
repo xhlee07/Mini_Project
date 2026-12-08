@@ -467,20 +467,32 @@ fun ManagementScreen(vm: AppViewModel) {
                         fontSize = 12.sp,
                     )
                 }
-                items(vm.rows("people").filter { it.text("role") != "customer" }) { p ->
-                    SurfaceCard {
-                        AppText(p.text("name"), fontWeight = FontWeight.Bold)
-                        Chip(p.text("role"), Aqua)
-                    }
-                }
-                item { SectionTitle("Roster") }
                 item {
                     StaffDateFilter(
                         vm,
                         "managerStaffHistoryDay",
-                        "Shift / leave date · Malaysia time",
+                        "Attendance / shift / leave date · Malaysia time",
                     )
                 }
+                items(
+                    vm.rows("people").filter { it.text("role") != "customer" },
+                    key = { "crew-${it.profileId()}" },
+                ) { p ->
+                    SurfaceCard {
+                        AppText(p.text("name"), fontWeight = FontWeight.Bold)
+                        Chip(p.text("role"), Aqua)
+                        TextButton(
+                            onClick = {
+                                vm.set("attendanceStaff", p.profileId())
+                                vm.set("attendanceName", p.text("name"))
+                                vm.set("dialog", "attendance")
+                            }
+                        ) {
+                            AppText("Check attendance")
+                        }
+                    }
+                }
+                item { SectionTitle("Roster") }
                 items(vm.rows("shifts").onStaffDay(vm, "managerStaffHistoryDay", "starts_at")) { s
                     ->
                     SurfaceCard {
@@ -532,7 +544,10 @@ fun ManagementScreen(vm: AppViewModel) {
                 }
             }
             "Members" ->
-                items(vm.rows("people").filter { it.text("role") == "customer" }) { p ->
+                items(
+                    vm.rows("people").filter { it.text("role") == "customer" },
+                    key = { "member-${it.profileId()}" },
+                ) { p ->
                     SurfaceCard {
                         AppText(p.text("name"), fontWeight = FontWeight.Bold)
                         AppText(p.text("phone"), color = Muted)

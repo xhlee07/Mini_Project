@@ -4,6 +4,7 @@ package com.ctfly.app.ui.dialog
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -26,8 +28,11 @@ import com.ctfly.app.database.remote.resourceId
 import com.ctfly.app.database.remote.rows
 import com.ctfly.app.database.remote.eventId
 import com.ctfly.app.database.remote.productId
+import com.ctfly.app.database.remote.shiftId
+import com.ctfly.app.database.remote.staffId
 import com.ctfly.app.database.remote.text
 import com.ctfly.app.domain.CafeZone
+import com.ctfly.app.domain.onStaffDay
 import com.ctfly.app.domain.VenueDirectory
 import com.ctfly.app.domain.bookingInputError
 import com.ctfly.app.domain.bookingPrice
@@ -36,13 +41,16 @@ import com.ctfly.app.state.AppViewModel
 import com.ctfly.app.ui.admin.events.CompetitionEntriesDialog
 import com.ctfly.app.ui.common.AppText
 import com.ctfly.app.ui.common.Aqua
+import com.ctfly.app.ui.common.Chip
 import com.ctfly.app.ui.common.DateFields
 import com.ctfly.app.ui.common.EmptyState
+import com.ctfly.app.ui.common.Ink
 import com.ctfly.app.ui.common.Input
 import com.ctfly.app.ui.common.Lime
 import com.ctfly.app.ui.common.Muted
 import com.ctfly.app.ui.common.Orange
 import com.ctfly.app.ui.common.Select
+import com.ctfly.app.ui.common.Stat
 import com.ctfly.app.ui.customer.cafe.PickupQrContent
 import com.ctfly.app.ui.payment.receipt.ReceiptContent
 import com.ctfly.app.ui.staff.operations.StaffPickupContent
@@ -54,7 +62,10 @@ import com.google.zxing.qrcode.QRCodeWriter
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.json.JSONObject
 
 @Composable
@@ -361,6 +372,7 @@ fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
                     AppText("Confirm refund")
                 }
             }
+        "attendance" -> AttendanceDialog(vm)
         "deleteItem" ->
             DialogFrame("Delete ${vm.field("deleteLabel")}?", vm) {
                 AppText(
@@ -504,3 +516,108 @@ fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
             }
     }
 }
+
+@Composable
+private fun AttendanceDialog(vm: AppViewModel) {
+    val selected = vm.field("managerStaffHistoryDay")
+    val dayLabel =
+        if (selected.isBlank()) "All dates"
+        else
+            runCatching {
+                    LocalDate.parse(selected)
+                        .format(DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH))
+                }
+                .getOrDefault(selected)
+    val shifts =
+        vm.rows("shifts")
+            .filter { it.staffId() == vm.field("attendanceStaff") }
+            .onStaffDay(vm, "managerStaffHistoryDay", "starts_at")
+            .sortedBy { it.text("starts_at") }
+    DialogFrame(vm.field("attendanceName").ifBlank { "Attendance" }, vm) {
+        AppText(dayLabel, color = Muted, fontSize = 12.sp, localize = selected.isBlank())
+        if (shifts.isEmpty()) {
+            EmptyState("No shift on this date", "Choose another date on the Staff page.")
+        } else {
+            shifts.forEach { shift ->
+                AttendanceShift(shift, vm.rows("attendance").find { it.text("shift_id") == shift.shiftId() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttendanceShift(shift: JSONObject, record: JSONObject?) {
+    val clockOut = record?.text("clock_out").orEmpty()
+    val status = if (record == null) "Not clocked in" else if (clockOut.isBlank()) "Still in" else "Clocked out"
+    val statusColor = if (record == null) Orange else if (clockOut.isBlank()) Aqua else Lime
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+            .background(Ink)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            AppText("Scheduled shift", Modifier.weight(1f), color = Muted, fontSize = 12.sp)
+            Chip(status, statusColor)
+        }
+        AppText(venueWhen(shift.text("starts_at")), fontWeight = FontWeight.Bold, localize = false)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppText("Until ", color = Muted, fontSize = 13.sp)
+            AppText(venueClock(shift.text("ends_at")), color = Muted, fontSize = 13.sp, localize = false)
+        }
+        if (record == null) {
+            AppText("No clock record for this shift.", color = Muted, fontSize = 13.sp)
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AttendanceClock("Clock in", venueClock(record.text("clock_in")), Modifier.weight(1f))
+                AttendanceClock(
+                    "Clock out",
+                    if (clockOut.isBlank()) "Still in" else venueClock(clockOut),
+                    Modifier.weight(1f),
+                    localizeValue = clockOut.isBlank(),
+                )
+            }
+            val late = record.optInt("late_minutes")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Stat(
+                    "$late",
+                    "Late minutes",
+                    if (late > 0) Orange else Aqua,
+                    Modifier.weight(1f),
+                )
+                Stat(
+                    if (clockOut.isBlank()) "—" else "${record.optInt("minutes")}",
+                    "Worked minutes",
+                    Lime,
+                    Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttendanceClock(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    localizeValue: Boolean = false,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        AppText(label, color = Muted, fontSize = 11.sp, letterSpacing = 1.sp)
+        AppText(value, fontWeight = FontWeight.SemiBold, localize = localizeValue)
+    }
+}
+
+private fun venueWhen(iso: String): String = venueFormat(iso, "EEE, dd MMM · h:mm a")
+
+private fun venueClock(iso: String): String = venueFormat(iso, "h:mm a")
+
+private fun venueFormat(iso: String, pattern: String): String =
+    runCatching {
+            OffsetDateTime.parse(iso.replace(' ', 'T'))
+                .atZoneSameInstant(CafeZone)
+                .format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
+        }
+        .getOrDefault(iso.take(16))
