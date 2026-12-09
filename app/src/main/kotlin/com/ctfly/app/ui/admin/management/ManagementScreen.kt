@@ -207,7 +207,10 @@ fun ManagementScreen(vm: AppViewModel) {
                 item { SectionTitle("Categories") }
                 items(categories, key = { "category-${it.categoryId()}" }) { category ->
                     val used =
-                        vm.rows("products").any { it.text("category_id") == category.categoryId() }
+                        vm.rows("products").any {
+                            it.optBoolean("active", true) &&
+                                it.text("category_id") == category.categoryId()
+                        }
                     SurfaceCard {
                         Row(
                             Modifier.fillMaxWidth(),
