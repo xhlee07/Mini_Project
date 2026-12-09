@@ -21,6 +21,7 @@ import com.ctfly.app.database.remote.paymentId
 import com.ctfly.app.database.remote.text
 import com.ctfly.app.domain.dateLabel
 import com.ctfly.app.domain.money
+import com.ctfly.app.domain.parseServerInstant
 import com.ctfly.app.domain.payment.paymentMethodLabel
 import com.ctfly.app.domain.payment.paymentReferenceLabel
 import com.ctfly.app.state.AppViewModel
@@ -39,7 +40,6 @@ import com.ctfly.app.ui.customer.cafe.OrderPickupDetails
 import com.ctfly.app.ui.notifications.PickupAlertPermission
 import com.ctfly.app.ui.payment.HoldCountdown
 import com.ctfly.app.ui.payment.PayButton
-import java.time.Instant
 import org.json.JSONObject
 
 @Composable
@@ -63,11 +63,9 @@ fun BookingCard(vm: AppViewModel, b: JSONObject) {
         )
         if (b.text("status") == "Active") {
             val left =
-                runCatching {
-                        ((Instant.parse(b.text("ends_at")).toEpochMilli() - vm.nowMillis) / 1000)
-                            .coerceAtLeast(0)
-                    }
-                    .getOrDefault(0)
+                parseServerInstant(b.text("ends_at"))
+                    ?.let { ((it.toEpochMilli() - vm.nowMillis) / 1000).coerceAtLeast(0) }
+                    ?: 0L
             AppText(
                 "%02d:%02d:%02d remaining".format(left / 3600, (left % 3600) / 60, left % 60),
                 color = Aqua,
