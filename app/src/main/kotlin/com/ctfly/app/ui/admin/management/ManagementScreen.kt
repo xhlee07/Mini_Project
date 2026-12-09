@@ -443,10 +443,21 @@ fun ManagementScreen(vm: AppViewModel) {
             }
             "Staff" -> {
                 item {
-                    Row {
-                        Button(onClick = { vm.openForm("schedule") }) { AppText("Assign shift") }
-                        TextButton(onClick = { vm.openForm("weekly_roster") }) {
-                            AppText("Weekly roster")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Button(
+                            onClick = { vm.openForm("schedule") },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            AppText("Assign shift", fontSize = 13.sp, maxLines = 1, softWrap = false)
+                        }
+                        TextButton(
+                            onClick = { vm.openForm("weekly_roster") },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        ) {
+                            AppText("Weekly roster", fontSize = 13.sp, maxLines = 1, softWrap = false)
                         }
                         TextButton(
                             onClick = {
@@ -454,26 +465,14 @@ fun ManagementScreen(vm: AppViewModel) {
                                     "task",
                                     obj("day" to LocalDate.now(CafeZone).toString()),
                                 )
-                            }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         ) {
-                            AppText("Assign mission")
+                            AppText("Assign task", fontSize = 13.sp, maxLines = 1, softWrap = false)
                         }
                     }
                 }
-                item {
-                    AppText(
-                        "Create staff accounts through Supabase Auth, then assign their role using the setup SQL. Public signup always creates a customer.",
-                        color = Muted,
-                        fontSize = 12.sp,
-                    )
-                }
-                item {
-                    StaffDateFilter(
-                        vm,
-                        "managerStaffHistoryDay",
-                        "Attendance / shift / leave date · Malaysia time",
-                    )
-                }
+                item { StaffDateFilter(vm, "managerStaffHistoryDay", "") }
                 items(
                     vm.rows("people").filter { it.text("role") != "customer" },
                     key = { "crew-${it.profileId()}" },
