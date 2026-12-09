@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,6 +28,8 @@ import com.ctfly.app.ui.common.EmptyState
 import com.ctfly.app.ui.common.Eyebrow
 import com.ctfly.app.ui.common.Muted
 import com.ctfly.app.ui.common.Orange
+import com.ctfly.app.ui.admin.RubbishButton
+import com.ctfly.app.ui.admin.confirmDelete
 import com.ctfly.app.ui.common.SurfaceCard
 import com.ctfly.app.ui.staff.common.openForm
 import com.ctfly.app.ui.staff.common.person
@@ -54,13 +57,26 @@ fun EquipmentScreen(vm: AppViewModel) {
                 ?.staffId()
                 .orEmpty()
                 .ifEmpty { t.assignedStaffId() }
+            val mine = t.staffId() == vm.userId
             SurfaceCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip(t.text("priority"), Orange)
                     Chip(t.text("status"), Aqua)
                 }
                 AppText(t.text("asset"), fontSize = 12.sp, color = Muted)
-                AppText(t.text("title"), fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    AppText(
+                        t.text("title"),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (mine) {
+                        RubbishButton(!vm.busy) {
+                            vm.confirmDelete(t.text("title"), "delete_ticket", t)
+                        }
+                    }
+                }
                 AppText(historyDateLabel(t.text("created_at")), color = Muted, fontSize = 12.sp)
                 if (assigneeId.isNotEmpty())
                     AppText(
@@ -69,6 +85,14 @@ fun EquipmentScreen(vm: AppViewModel) {
                         fontSize = 12.sp,
                     )
                 if (t.text("resolution").isNotEmpty()) AppText(t.text("resolution"), color = Muted)
+                if (mine) {
+                    TextButton(
+                        onClick = { vm.openForm("ticket", t) },
+                        enabled = !vm.busy,
+                    ) {
+                        AppText("Edit")
+                    }
+                }
                 when (t.text("status")) {
                     "Open" ->
                         TextButton(

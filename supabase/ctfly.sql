@@ -672,7 +672,7 @@ begin
   insert into points_transactions(user_id,points,reason) values(me.profile_id,-rw.points,'Redeemed '||rw.name);
  elsif p_action='profile' then
   update profiles set name=trim(p_data->>'name'),phone=left(p_data->>'phone',30) where profile_id=me.profile_id;
- elsif p_action in ('pay','extend_paid','check_in','end_session','order_status','collect_reward','clock','leave','task','task_done','checklist','handover','delete_handover','ack','ticket','claim','resolve','reopen') then
+ elsif p_action in ('pay','extend_paid','check_in','end_session','order_status','collect_reward','clock','leave','task','task_done','checklist','handover','delete_handover','ack','ticket','delete_ticket','claim','resolve','reopen') then
   if me.role not in ('staff','admin') then raise exception 'Staff access required.'; end if;
   if p_action='pay' then
    sid:=(p_data->>'id')::uuid;
@@ -772,7 +772,17 @@ begin
    insert into handover_reads values((p_data->>'id')::uuid,me.profile_id) on conflict do nothing;
   elsif p_action='ticket' then
    if length(trim(p_data->>'asset'))<2 or length(trim(p_data->>'title'))<2 then raise exception 'Enter the equipment and issue.'; end if;
-   insert into tickets(staff_id,asset,title,priority) values(me.profile_id,p_data->>'asset',p_data->>'title',p_data->>'priority');
+   if nullif(coalesce(p_data->>'ticket_id',p_data->>'id'),'') is null then
+    insert into tickets(staff_id,asset,title,priority) values(me.profile_id,trim(p_data->>'asset'),trim(p_data->>'title'),p_data->>'priority');
+   else
+    update tickets set asset=trim(p_data->>'asset'),title=trim(p_data->>'title'),priority=p_data->>'priority'
+     where ticket_id=nullif(coalesce(p_data->>'ticket_id',p_data->>'id'),'')::uuid and staff_id=me.profile_id;
+    if not found then raise exception 'You can only edit your own issue.'; end if;
+   end if;
+  elsif p_action='delete_ticket' then
+   delete from tickets where ticket_id=nullif(coalesce(p_data->>'ticket_id',p_data->>'id'),'')::uuid and staff_id=me.profile_id;
+   if not found then raise exception 'You can only delete your own issue.'; end if;
+   result:=jsonb_build_object('message','Issue deleted.');
   else
    select * into tk from tickets where ticket_id=(p_data->>'id')::uuid for update;
    if tk.ticket_id is null then raise exception 'Issue not found.'; end if;
