@@ -360,10 +360,9 @@ fun CtflyApp(vm: AppViewModel) {
                             IconButton(onClick = { vm.refresh() }) {
                                 AppIcon(Icons.Outlined.Refresh, "Refresh")
                             }
-                            if (vm.crew)
-                                IconButton(onClick = { vm.set("dialog", "logout") }) {
-                                    AppIcon(Icons.AutoMirrored.Outlined.Logout, "Sign out")
-                                }
+                            IconButton(onClick = { vm.set("dialog", "logout") }) {
+                                AppIcon(Icons.AutoMirrored.Outlined.Logout, "Sign out")
+                            }
                         }
                         if (vm.loading)
                             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Lime)
