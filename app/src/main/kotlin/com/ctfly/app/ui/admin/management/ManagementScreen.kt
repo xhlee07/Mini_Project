@@ -28,6 +28,7 @@ import com.ctfly.app.database.remote.eventId
 import com.ctfly.app.database.remote.leaveRequestId
 import com.ctfly.app.database.remote.orderId
 import com.ctfly.app.database.remote.productId
+import com.ctfly.app.database.remote.promotionId
 import com.ctfly.app.database.remote.resourceId
 import com.ctfly.app.database.remote.rewardId
 import com.ctfly.app.database.remote.shiftId
@@ -77,7 +78,7 @@ fun ManagementScreen(vm: AppViewModel) {
     val report =
         if (tab == "Reports") rememberStaffRecords(vm, "Report", dayKey = "reportHistoryDay")
         else null
-    val subModule = tab in listOf("Members", "Rewards", "Reports")
+    val subModule = tab in listOf("Members", "Rewards", "Promo codes", "Reports")
     LazyColumn(
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -629,6 +630,79 @@ fun ManagementScreen(vm: AppViewModel) {
                         }
                     }
                 }
+            "Promo codes" -> {
+                item {
+                    StaffDateFilter(
+                        vm,
+                        "managerPromoHistoryDay",
+                        "Promo start date · Malaysia time",
+                    )
+                }
+                item {
+                    Button(onClick = { vm.openForm("save_promotion", obj("active" to "true")) }) {
+                        AppText("Create promo code")
+                    }
+                }
+                val promos = vm.rows("promotions").onStaffDay(vm, "managerPromoHistoryDay", "starts_at")
+                if (promos.isEmpty())
+                    item {
+                        EmptyState(
+                            "No promo codes",
+                            "Create an offer and share its code with customers.",
+                        )
+                    }
+                else
+                    items(promos, key = { "promo-${it.promotionId()}" }) { p ->
+                        SurfaceCard {
+                            AppText(
+                                p.text("code"),
+                                fontWeight = FontWeight.Bold,
+                                color = Lime,
+                                localize = false,
+                            )
+                            AppText(p.text("title"))
+                            AppText(
+                                "${p.text("scope")} · " +
+                                    when (p.text("benefit")) {
+                                        "Free" -> "Free"
+                                        "Fixed" -> money(p.optInt("amount"))
+                                        else -> "${p.optInt("amount")}% off"
+                                    }
+                            )
+                            AppText(
+                                "${dateLabel(p.text("starts_at"))} → ${dateLabel(p.text("ends_at"))}",
+                                color = Muted,
+                                fontSize = 12.sp,
+                            )
+                            AppText(
+                                "${p.optInt("used")} / ${p.optInt("usage_limit")} used · ${p.optInt("per_user_limit")} per customer",
+                                color = Muted,
+                                fontSize = 12.sp,
+                            )
+                            if (p.text("target_user").isNotBlank())
+                                AppText("Customer: ${vm.person(p.text("target_user"))}", color = Muted)
+                            Chip(if (p.optBoolean("active")) "Enabled" else "Disabled", Aqua)
+                            TextButton(
+                                onClick = {
+                                    vm.openForm(
+                                        "save_promotion",
+                                        JSONObject(p.toString())
+                                            .put("percent", p.optInt("amount"))
+                                            .put(
+                                                "amount_rm",
+                                                "%.2f".format(
+                                                    java.util.Locale.US,
+                                                    p.optInt("amount") / 100.0,
+                                                ),
+                                            ),
+                                    )
+                                }
+                            ) {
+                                AppText("Edit promo code")
+                            }
+                        }
+                    }
+            }
             "Rewards" -> {
                 item {
                     Button(
@@ -816,6 +890,7 @@ private fun AdminModulesScreen(vm: AppViewModel) {
         listOf(
             Triple("Members", Icons.Outlined.People, "Edit member profiles and account status."),
             Triple("Rewards", Icons.Outlined.CardGiftcard, "Create and update loyalty rewards."),
+            Triple("Promo codes", Icons.Outlined.LocalOffer, "Create and update customer promo codes."),
             Triple("Reports", Icons.Outlined.Assessment, "Revenue mix, operations and recent bills."),
         )
     LazyVerticalGrid(

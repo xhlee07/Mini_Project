@@ -194,7 +194,7 @@ fun CtflyApp(vm: AppViewModel) {
     BackHandler(logged && !vm.staffLocked) {
         when {
             vm.field("dialog").isNotBlank() -> vm.set("dialog", "")
-            vm.admin && adminTab in listOf("Members", "Rewards", "Reports") ->
+            vm.admin && adminTab in listOf("Members", "Rewards", "Promo codes", "Reports") ->
                 vm.set("manageTab", "Modules")
             vm.admin && adminTab != "Spaces" -> vm.set("manageTab", "Spaces")
             vm.admin -> vm.set("dialog", "logout")
@@ -247,7 +247,7 @@ fun CtflyApp(vm: AppViewModel) {
                     vm.admin ->
                         adminTab == d.label ||
                             (d.label == "Modules" &&
-                                adminTab in listOf("Members", "Rewards", "Reports"))
+                                adminTab in listOf("Members", "Rewards", "Promo codes", "Reports"))
                     vm.crew ->
                         page == d.label ||
                             (d.label == "Modules" &&

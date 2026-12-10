@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -35,9 +34,6 @@ import com.ctfly.app.ui.common.Muted
 import com.ctfly.app.ui.common.Photo
 import com.ctfly.app.ui.common.SurfaceCard
 import com.ctfly.app.ui.dialog.DialogFrame
-import com.ctfly.app.ui.admin.RubbishButton
-import com.ctfly.app.ui.admin.confirmDelete
-import com.ctfly.app.ui.staff.common.openForm
 import com.ctfly.app.ui.staff.common.person
 import com.ctfly.app.ui.staff.navigation.StaffModuleHeader
 import java.io.ByteArrayOutputStream
@@ -142,7 +138,6 @@ fun CompetitionEntriesDialog(vm: AppViewModel) {
 }
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
 fun StaffEventsScreen(vm: AppViewModel) {
     val tab = vm.field("staffEventsTab", "Competitions")
     LazyColumn(
@@ -154,15 +149,6 @@ fun StaffEventsScreen(vm: AppViewModel) {
                 StaffModuleHeader(vm, "Competitions & offers")
                 FilterRow(listOf("Competitions", "Promo codes"), tab) {
                     vm.set("staffEventsTab", it)
-                }
-                Button(
-                    onClick = {
-                        vm.openForm(if (tab == "Competitions") "save_event" else "save_promotion")
-                    }
-                ) {
-                    AppText(
-                        if (tab == "Competitions") "Create competition" else "Create promo code"
-                    )
                 }
             }
         }
@@ -176,43 +162,29 @@ fun StaffEventsScreen(vm: AppViewModel) {
                     .onStaffDay(vm, "eventHistoryDay", "starts_at")
             items(competitions, key = { it.eventId() }) { e ->
                 SurfaceCard {
-                    Box(Modifier.fillMaxWidth()) {
-                        EventPoster(e.text("poster_url"), Modifier.fillMaxWidth().height(160.dp))
-                        RubbishButton(
-                            !vm.busy,
-                            Modifier.align(Alignment.TopEnd),
-                        ) {
-                            vm.confirmDelete(e.text("name"), "save_event", e)
-                        }
-                    }
+                    EventPoster(e.text("poster_url"), Modifier.fillMaxWidth().height(160.dp))
                     Chip(e.text("status"), Aqua)
                     AppText(e.text("name"), style = MaterialTheme.typography.titleLarge)
                     AppText(
                         "${e.text("game")} · ${money(e.optInt("fee"))} / team · ${e.optInt("capacity")} slots"
                     )
                     EventInformation(e)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                vm.set("entriesEvent", e.eventId())
-                                vm.set("dialog", "competitionEntries")
-                            }
-                        ) {
-                            AppText("Entries")
+                    OutlinedButton(
+                        onClick = {
+                            vm.set("entriesEvent", e.eventId())
+                            vm.set("dialog", "competitionEntries")
                         }
-                        if (e.text("status") !in listOf("Running", "Completed"))
-                            OutlinedButton(onClick = { vm.openForm("save_event", e) }) {
-                                AppText("Edit competition")
-                            }
+                    ) {
+                        AppText("Entries")
                     }
                 }
             }
             if (competitions.isEmpty())
                 item {
-                    EmptyState("No competitions yet", "Create a draft or publish your next event.")
+                    EmptyState(
+                        "No competitions yet",
+                        "Competitions created by a manager show here.",
+                    )
                 }
         } else {
             items(
@@ -245,29 +217,13 @@ fun StaffEventsScreen(vm: AppViewModel) {
                     if (p.text("target_user").isNotBlank())
                         AppText("Customer: ${vm.person(p.text("target_user"))}")
                     AppText(if (p.optBoolean("active")) "Enabled" else "Disabled", color = Muted)
-                    OutlinedButton(
-                        onClick = {
-                            vm.openForm(
-                                "save_promotion",
-                                JSONObject(p.toString())
-                                    .put("percent", p.optInt("amount"))
-                                    .put(
-                                        "amount_rm",
-                                        "%.2f"
-                                            .format(java.util.Locale.US, p.optInt("amount") / 100.0),
-                                    ),
-                            )
-                        }
-                    ) {
-                        AppText("Edit promo code")
-                    }
                 }
             }
             if (vm.rows("promotions").onStaffDay(vm, "eventHistoryDay", "starts_at").isEmpty())
                 item {
                     EmptyState(
                         "No promo codes yet",
-                        "Create an offer and share its code with customers.",
+                        "Promo codes created by a manager show here.",
                     )
                 }
         }

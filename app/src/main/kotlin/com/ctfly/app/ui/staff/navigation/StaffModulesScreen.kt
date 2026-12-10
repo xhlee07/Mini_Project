@@ -42,7 +42,7 @@ fun StaffModulesScreen(vm: AppViewModel) {
             ),
             Triple("Transactions", "Transactions", "Payment records, references and receipts."),
             Triple("Feedback", "Customer feedback", "Review suggestions and issues by date."),
-            Triple("Events", "Competitions & offers", "Manage competitions and promo codes."),
+            Triple("Events", "Competitions & offers", "View competitions, entries and promo codes."),
         )
     LazyVerticalGrid(
         columns = GridCells.Adaptive(280.dp),

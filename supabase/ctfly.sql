@@ -1487,8 +1487,8 @@ create function private.save_club_event(d jsonb) returns jsonb
 language plpgsql set search_path=public, extensions, pg_temp as $$
 declare me profiles; old events; eid bigint; st timestamptz; en timestamptz; close_at timestamptz; fee_value int; cap int; state text; poster text; k text;
 begin
- select * into me from profiles where profile_id=public.ctfly_uid() and active and role in ('staff','admin');
- if me.profile_id is null then raise exception 'Staff access required to create competitions.'; end if;
+ select * into me from profiles where profile_id=public.ctfly_uid() and active and role='admin';
+ if me.profile_id is null then raise exception 'Manager access required.'; end if;
  if coalesce(length(btrim(d->>'name')),0) not between 3 and 120 then raise exception 'Competition name: enter 3–120 characters.'; end if;
  if coalesce(length(btrim(d->>'game')),0) not between 2 and 80 then raise exception 'Game: enter 2–80 characters.'; end if;
  st:=(d->>'starts_at')::timestamptz;en:=(d->>'ends_at')::timestamptz;
@@ -1545,7 +1545,7 @@ create function private.save_promotion(d jsonb) returns jsonb
 language plpgsql set search_path=public, extensions, pg_temp as $$
 declare me profiles; promo promotions; result_id uuid; amt int; lim int; peruser int; maxmins int; begin_at timestamptz; finish_at timestamptz; target uuid; benefit_type text; code_value text;
 begin
- select * into me from profiles where profile_id=public.ctfly_uid() and active and role in ('staff','admin');if me.profile_id is null then raise exception 'Staff access required to create promo codes.'; end if;
+ select * into me from profiles where profile_id=public.ctfly_uid() and active and role='admin';if me.profile_id is null then raise exception 'Manager access required.'; end if;
  code_value:=upper(btrim(d->>'code'));if coalesce(code_value,'')!~'^[A-Z0-9-]{3,24}$' then raise exception 'Promo code: use 3–24 letters, numbers or hyphens.'; end if;
  if coalesce(length(btrim(d->>'title')),0) not between 3 and 120 then raise exception 'Promo title: enter 3–120 characters.'; end if;
  if coalesce(d->>'scope','') not in ('All','Booking','Order','Event') then raise exception 'Promo applies to: choose Booking, Order, Event or All.'; end if;
