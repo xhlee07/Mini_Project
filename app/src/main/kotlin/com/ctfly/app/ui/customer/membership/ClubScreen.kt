@@ -21,7 +21,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,6 +39,7 @@ import com.ctfly.app.database.remote.rows
 import com.ctfly.app.database.remote.redeemId
 import com.ctfly.app.database.remote.rewardId
 import com.ctfly.app.database.remote.text
+import com.ctfly.app.domain.historyDateLabel
 import com.ctfly.app.domain.money
 import com.ctfly.app.domain.tier
 import com.ctfly.app.state.AppViewModel
@@ -45,6 +51,7 @@ import com.ctfly.app.ui.common.Chip
 import com.ctfly.app.ui.common.Eyebrow
 import com.ctfly.app.ui.common.Lime
 import com.ctfly.app.ui.common.Muted
+import com.ctfly.app.ui.common.Orange
 import com.ctfly.app.ui.common.SectionTitle
 import com.ctfly.app.ui.common.SurfaceCard
 import com.ctfly.app.ui.common.Violet
@@ -169,13 +176,8 @@ fun ClubScreen(vm: AppViewModel) {
                 AppText("Voucher ${r.redeemId().take(8)}", color = Muted)
             }
         }
-        if (vm.rows("points_transactions").isNotEmpty()) item { SectionTitle("Points activity") }
-        items(vm.rows("points_transactions").take(20)) { p ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                AppText(p.text("reason"), color = Muted, modifier = Modifier.weight(1f))
-                AppText("${p.optInt("points")} pts", color = Lime)
-            }
-        }
+        if (vm.rows("points_transactions").isNotEmpty())
+            item { PointsActivity(vm.rows("points_transactions")) }
         item {
             OutlinedButton(
                 onClick = {
@@ -184,6 +186,65 @@ fun ClubScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 AppText(if (vm.hasAccount) "Sign out" else "Sign in to join")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PointsActivity(transactions: List<JSONObject>) {
+    val activityScroll = rememberScrollState()
+    val keepInside =
+        remember(activityScroll) {
+            object : NestedScrollConnection {
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset = if (activityScroll.maxValue == 0) Offset.Zero else available
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                    if (activityScroll.maxValue == 0) Velocity.Zero else available
+            }
+        }
+    SurfaceCard {
+        AppText("Points activity", fontWeight = FontWeight.Bold)
+        AppText("Newest member point changes", color = Muted, fontSize = 13.sp)
+        Column(
+            Modifier.nestedScroll(keepInside)
+                .heightIn(max = 360.dp)
+                .verticalScroll(activityScroll),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            transactions.forEach { entry ->
+                val points = entry.optInt("points")
+                val earned = points > 0
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppIcon(
+                        if (earned) Icons.Outlined.Add else Icons.Outlined.Remove,
+                        null,
+                        tint = if (earned) Lime else Orange,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        AppText(entry.text("reason"), fontWeight = FontWeight.SemiBold)
+                        if (entry.text("created_at").isNotBlank())
+                            AppText(
+                                historyDateLabel(entry.text("created_at")),
+                                color = Muted,
+                                fontSize = 12.sp,
+                            )
+                    }
+                    AppText(
+                        "${if (earned) "+" else ""}$points",
+                        color = if (earned) Lime else Orange,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
     }
