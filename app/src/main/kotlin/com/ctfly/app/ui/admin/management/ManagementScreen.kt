@@ -870,8 +870,48 @@ fun ManagementScreen(vm: AppViewModel) {
                         )
                     }
                 else
-                    items(sellers, key = { "seller-${it.first}" }) { (name, qty) ->
-                        AppText("$name · $qty sold", color = Muted)
+                    item {
+                        val top = sellers.maxOf { it.second }.coerceAtLeast(1)
+                        SurfaceCard {
+                            AppText(
+                                "${sellers.sumOf { it.second }} items sold",
+                                color = Muted,
+                                fontSize = 13.sp,
+                            )
+                            sellers.forEachIndexed { index, (name, qty) ->
+                                val accent = listOf(Lime, Orange, Violet).getOrElse(index) { Aqua }
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Chip("${index + 1}", accent)
+                                    Column(
+                                        Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            AppText(
+                                                name,
+                                                Modifier.weight(1f),
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            AppText("$qty sold", color = Muted, fontSize = 12.sp)
+                                        }
+                                        LinearProgressIndicator(
+                                            progress = { qty.toFloat() / top },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = accent,
+                                            trackColor = accent.copy(alpha = .16f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 item {
                     Button(
