@@ -106,10 +106,6 @@ fun EditorDialog(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
         val original = JSONObject(vm.field("formOriginalDates", "{}"))
         original.keys().asSequence().associateWith { original.text(it) }
     } else emptyMap()
-    val staff =
-        vm.rows("people")
-            .filter { it.text("role") in listOf("staff", "admin") }
-            .map { it.profileId() to it.text("name") }
     val fields =
         when (type) {
             "save_resource" ->
@@ -327,9 +323,11 @@ fun EditorDialog(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
                     FormField("ends_at", "Shift end", "datetime"),
                 )
             "task" ->
-                (if (vm.admin) listOf(FormField("staff_id", "Assigned to", "select", staff))
-                else emptyList()) +
-                    listOf(FormField("title", "Mission"), FormField("day", "Due date", "date"))
+                listOf(
+                    FormField("staff_id", "Assigned to", "select", vm.assignableStaff()),
+                    FormField("title", "Mission"),
+                    FormField("day", "Due date", "date"),
+                )
             "leave" ->
                 listOf(
                     FormField("day", "Leave date", "date"),

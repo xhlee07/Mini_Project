@@ -217,7 +217,7 @@ create table public.attendance(attendance_id uuid primary key default gen_random
 create table public.leave_requests(leave_request_id uuid primary key default gen_random_uuid(), staff_id uuid not null references public.staff(staff_id),
  day date not null, reason text not null, status text not null default 'Pending' check(status in ('Pending','Approved','Declined')), created_at timestamptz not null default now());
 create table public.tasks(task_id uuid primary key default gen_random_uuid(), staff_id uuid not null references public.staff(staff_id),
- title text not null, day date not null, done boolean not null default false);
+ title text not null, day date not null, done boolean not null default false, assigned_by uuid references public.staff(staff_id));
 create table public.checklist(
  checklist_id uuid primary key default gen_random_uuid(),
  staff_id uuid not null references public.staff(staff_id),
@@ -758,11 +758,13 @@ begin
    end if;
    result:=jsonb_build_object('message','Leave request cancelled.');
   elsif p_action='task' then
-   uid:=case when me.role='admin' then coalesce(nullif(p_data->>'staff_id','')::uuid,nullif(p_data->>'user_id','')::uuid,me.profile_id) else me.profile_id end;
-   if not exists(select 1 from profiles where profile_id=uid and active and role in ('staff','admin')) or length(trim(p_data->>'title'))<2 then raise exception 'Choose a staff account and task title.'; end if;
-   insert into tasks(staff_id,title,day) values(uid,trim(p_data->>'title'),(p_data->>'day')::date);
+   if me.role<>'admin' then raise exception 'Only a manager can assign a mission.'; end if;
+   uid:=coalesce(nullif(p_data->>'staff_id','')::uuid,nullif(p_data->>'user_id','')::uuid);
+   if uid is null or not exists(select 1 from profiles where profile_id=uid and active and role='staff') or length(trim(p_data->>'title'))<2 then raise exception 'Choose a staff account and task title.'; end if;
+   insert into tasks(staff_id,title,day,assigned_by) values(uid,trim(p_data->>'title'),(p_data->>'day')::date,me.profile_id);
   elsif p_action='task_done' then
-   update tasks set done=not done where task_id=(p_data->>'id')::uuid and (staff_id=me.profile_id or me.role='admin');
+   update tasks set done=not done where task_id=(p_data->>'id')::uuid and staff_id=me.profile_id and me.role='staff';
+   if not found then raise exception 'Only the assigned staff member can complete this mission.'; end if;
   elsif p_action='checklist' then
    if p_data->>'item' not in ('Sanitize desks','Test headsets','Check network','Count cues & balls','Stock drinks','Closing safety check') then raise exception 'Unknown checklist item.'; end if;
    delete from checklist c where c.staff_id=me.profile_id and c.day=(now() at time zone 'Asia/Kuala_Lumpur')::date and c.item=p_data->>'item';

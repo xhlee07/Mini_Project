@@ -31,6 +31,7 @@ import com.ctfly.app.database.remote.productId
 import com.ctfly.app.database.remote.resourceId
 import com.ctfly.app.database.remote.rewardId
 import com.ctfly.app.database.remote.shiftId
+import com.ctfly.app.database.remote.taskId
 import com.ctfly.app.database.remote.text
 import com.ctfly.app.domain.CafeZone
 import com.ctfly.app.domain.VenueDirectory
@@ -517,33 +518,75 @@ fun ManagementScreen(vm: AppViewModel) {
                     }
                 }
                 item { SectionTitle("Leave decisions") }
-                items(vm.rows("leave_requests").onStaffDay(vm, "managerStaffHistoryDay", "day")) { l
-                    ->
-                    SurfaceCard {
-                        AppText(
-                            "${vm.person(l.staffId())} · ${l.text("day")}",
-                            fontWeight = FontWeight.Bold,
+                val leaveDecisions =
+                    vm.rows("leave_requests").onStaffDay(vm, "managerStaffHistoryDay", "day")
+                if (leaveDecisions.isEmpty())
+                    item {
+                        EmptyState(
+                            "No leave requests",
+                            "Staff leave requests show here for the selected date.",
                         )
-                        AppText(l.text("reason"), color = Muted)
-                        Chip(l.text("status"))
-                        if (l.text("status") == "Pending")
-                            Row {
-                                listOf("Approved", "Declined").forEach { status ->
-                                    TextButton(
-                                        onClick = {
-                                            vm.action(
-                                                "leave_decision",
-                                                obj("leave_id" to l.leaveRequestId(), "status" to status),
-                                            )
-                                        },
-                                        enabled = !vm.busy,
-                                    ) {
-                                        AppText(status)
+                    }
+                else
+                    items(leaveDecisions, key = { "leave-${it.leaveRequestId()}" }) { l ->
+                        SurfaceCard {
+                            AppText(
+                                "${vm.person(l.staffId())} · ${l.text("day")}",
+                                fontWeight = FontWeight.Bold,
+                            )
+                            AppText(l.text("reason"), color = Muted)
+                            Chip(l.text("status"))
+                            if (l.text("status") == "Pending")
+                                Row {
+                                    listOf("Approved", "Declined").forEach { status ->
+                                        TextButton(
+                                            onClick = {
+                                                vm.action(
+                                                    "leave_decision",
+                                                    obj(
+                                                        "leave_id" to l.leaveRequestId(),
+                                                        "status" to status,
+                                                    ),
+                                                )
+                                            },
+                                            enabled = !vm.busy,
+                                        ) {
+                                            AppText(status)
+                                        }
                                     }
                                 }
-                            }
+                        }
                     }
-                }
+                item { SectionTitle("Tasks assigned by admin") }
+                val assignedTasks =
+                    vm.rows("tasks")
+                        .filter { task ->
+                            val assigner = task.text("assigned_by")
+                            assigner.isNotBlank() &&
+                                vm.rows("people").any {
+                                    it.profileId() == assigner && it.text("role") == "admin"
+                                }
+                        }
+                        .onStaffDay(vm, "managerStaffHistoryDay", "day")
+                if (assignedTasks.isEmpty())
+                    item {
+                        EmptyState(
+                            "No assigned tasks",
+                            "Tasks an admin assigns show here for the selected date.",
+                        )
+                    }
+                else
+                    items(assignedTasks, key = { "assigned-${it.taskId()}" }) { t ->
+                        SurfaceCard {
+                            AppText(t.text("title"), fontWeight = FontWeight.Bold)
+                            AppText(
+                                "${vm.person(t.staffId())} · ${t.text("day")}",
+                                color = Muted,
+                                fontSize = 12.sp,
+                            )
+                            Chip(if (t.optBoolean("done")) "Done" else "Open", Aqua)
+                        }
+                    }
             }
             "Members" ->
                 items(

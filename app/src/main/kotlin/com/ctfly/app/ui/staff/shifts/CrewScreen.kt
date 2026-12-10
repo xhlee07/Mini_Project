@@ -123,20 +123,18 @@ fun CrewScreen(vm: AppViewModel) {
                     }
             }
         }
-        item {
-            SectionTitle("Missions", action = "Add mission") {
-                vm.openForm("task", obj("day" to today, "staff_id" to vm.userId))
-            }
-        }
+        item { SectionTitle("Missions") }
         items(vm.rows("tasks").onStaffDay(vm, "shiftHistoryDay", "day")) { t ->
+            val mine = !vm.admin && t.staffId() == vm.userId
             SurfaceCard {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(
-                        t.optBoolean("done"),
-                        onCheckedChange = { vm.action("task_done", obj("id" to t.taskId())) },
-                        enabled = !vm.busy,
-                    )
-                    Column {
+                    if (mine)
+                        Checkbox(
+                            t.optBoolean("done"),
+                            onCheckedChange = { vm.action("task_done", obj("id" to t.taskId())) },
+                            enabled = !vm.busy,
+                        )
+                    Column(Modifier.weight(1f)) {
                         AppText(t.text("title"), fontWeight = FontWeight.Bold)
                         AppText(
                             "${t.text("day")} · ${vm.person(t.staffId())}",
@@ -144,6 +142,7 @@ fun CrewScreen(vm: AppViewModel) {
                             fontSize = 12.sp,
                         )
                     }
+                    if (!mine) Chip(if (t.optBoolean("done")) "Done" else "Open", Aqua)
                 }
             }
         }
