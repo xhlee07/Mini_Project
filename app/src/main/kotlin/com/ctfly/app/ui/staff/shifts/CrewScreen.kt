@@ -21,6 +21,7 @@ import com.ctfly.app.domain.StaffDateFilter
 import com.ctfly.app.domain.dateLabel
 import com.ctfly.app.domain.onStaffDay
 import com.ctfly.app.state.AppViewModel
+import com.ctfly.app.ui.admin.confirmDelete
 import com.ctfly.app.ui.common.AppText
 import com.ctfly.app.ui.common.Aqua
 import com.ctfly.app.ui.common.Chip
@@ -152,10 +153,26 @@ fun CrewScreen(vm: AppViewModel) {
                 .filter { it.staffId() == vm.userId }
                 .onStaffDay(vm, "shiftHistoryDay", "day")
         ) { l ->
+            val pending = l.text("status") == "Pending"
             SurfaceCard {
                 AppText(l.text("day"), fontWeight = FontWeight.Bold)
                 AppText(l.text("reason"), color = Muted)
                 Chip(l.text("status"), Aqua)
+                if (pending)
+                    Row {
+                        TextButton(
+                            onClick = { vm.openForm("leave", l) },
+                            enabled = !vm.busy,
+                        ) {
+                            AppText("Edit")
+                        }
+                        TextButton(
+                            onClick = { vm.confirmDelete(l.text("day"), "delete_leave", l) },
+                            enabled = !vm.busy,
+                        ) {
+                            AppText("Cancel")
+                        }
+                    }
             }
         }
     }

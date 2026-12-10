@@ -373,10 +373,18 @@ fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
                 }
             }
         "attendance" -> AttendanceDialog(vm)
-        "deleteItem" ->
-            DialogFrame("Delete ${vm.field("deleteLabel")}?", vm) {
+        "deleteItem" -> {
+            val cancellingLeave = vm.field("deleteAction") == "delete_leave"
+            DialogFrame(
+                if (cancellingLeave) "Cancel this leave request?"
+                else "Delete ${vm.field("deleteLabel")}?",
+                vm,
+            ) {
                 AppText(
-                    "It leaves this manager list. A space with a live booking, or a competition with a paid entry, stays until that is resolved.",
+                    if (cancellingLeave)
+                        "This pending request leaves your list and the manager's decisions."
+                    else
+                        "It leaves this manager list. A space with a live booking, or a competition with a paid entry, stays until that is resolved.",
                     color = Muted,
                 )
                 Button(
@@ -388,9 +396,10 @@ fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
                     },
                     enabled = !vm.busy && vm.field("deleteAction").isNotBlank(),
                 ) {
-                    AppText("Delete")
+                    AppText(if (cancellingLeave) "Cancel request" else "Delete")
                 }
             }
+        }
         "form" -> EditorDialog(vm, onPickProductPhoto)
         "competitionEntries" -> CompetitionEntriesDialog(vm)
         "logout",

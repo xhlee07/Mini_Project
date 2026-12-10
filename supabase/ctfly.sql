@@ -672,7 +672,7 @@ begin
   insert into points_transactions(user_id,points,reason) values(me.profile_id,-rw.points,'Redeemed '||rw.name);
  elsif p_action='profile' then
   update profiles set name=trim(p_data->>'name'),phone=left(p_data->>'phone',30) where profile_id=me.profile_id;
- elsif p_action in ('pay','extend_paid','check_in','end_session','order_status','collect_reward','clock','leave','task','task_done','checklist','handover','delete_handover','ack','ticket','delete_ticket','claim','resolve','reopen') then
+ elsif p_action in ('pay','extend_paid','check_in','end_session','order_status','collect_reward','clock','leave','delete_leave','task','task_done','checklist','handover','delete_handover','ack','ticket','delete_ticket','claim','resolve','reopen') then
   if me.role not in ('staff','admin') then raise exception 'Staff access required.'; end if;
   if p_action='pay' then
    sid:=(p_data->>'id')::uuid;
@@ -740,7 +740,23 @@ begin
    end if;
   elsif p_action='leave' then
    if (p_data->>'day')::date<(now() at time zone 'Asia/Kuala_Lumpur')::date or length(trim(p_data->>'reason'))<3 then raise exception 'Choose a future date and reason.'; end if;
-   insert into leave_requests(staff_id,day,reason) values(me.profile_id,(p_data->>'day')::date,p_data->>'reason');
+   if nullif(coalesce(p_data->>'leave_request_id',p_data->>'id'),'') is null then
+    insert into leave_requests(staff_id,day,reason) values(me.profile_id,(p_data->>'day')::date,p_data->>'reason');
+   else
+    update leave_requests set day=(p_data->>'day')::date,reason=trim(p_data->>'reason')
+     where leave_request_id=nullif(coalesce(p_data->>'leave_request_id',p_data->>'id'),'')::uuid and staff_id=me.profile_id and status='Pending';
+    if not found then
+     if exists(select 1 from leave_requests where leave_request_id=nullif(coalesce(p_data->>'leave_request_id',p_data->>'id'),'')::uuid and staff_id=me.profile_id) then raise exception 'This request was already decided.'; end if;
+     raise exception 'You can only edit your own pending leave request.';
+    end if;
+   end if;
+  elsif p_action='delete_leave' then
+   delete from leave_requests where leave_request_id=nullif(coalesce(p_data->>'leave_request_id',p_data->>'id'),'')::uuid and staff_id=me.profile_id and status='Pending';
+   if not found then
+    if exists(select 1 from leave_requests where leave_request_id=nullif(coalesce(p_data->>'leave_request_id',p_data->>'id'),'')::uuid and staff_id=me.profile_id) then raise exception 'This request was already decided.'; end if;
+    raise exception 'You can only cancel your own pending leave request.';
+   end if;
+   result:=jsonb_build_object('message','Leave request cancelled.');
   elsif p_action='task' then
    uid:=case when me.role='admin' then coalesce(nullif(p_data->>'staff_id','')::uuid,nullif(p_data->>'user_id','')::uuid,me.profile_id) else me.profile_id end;
    if not exists(select 1 from profiles where profile_id=uid and active and role in ('staff','admin')) or length(trim(p_data->>'title'))<2 then raise exception 'Choose a staff account and task title.'; end if;
