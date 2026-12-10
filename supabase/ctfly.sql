@@ -1995,7 +1995,15 @@ begin
   return jsonb_build_object('items',jsonb_build_array(jsonb_build_object('history_key','summary',
    'completed_sessions',(select count(*) from public.bookings b where b.status='Completed' and (p_day is null or b.starts_at>=day_start and b.starts_at<day_end)),
    'worked_minutes',(select coalesce(sum(a.minutes),0) from public.attendance a where p_day is null or a.clock_in>=day_start and a.clock_in<day_end),
-   'late_minutes',(select coalesce(sum(a.late_minutes),0) from public.attendance a where p_day is null or a.clock_in>=day_start and a.clock_in<day_end)
+   'late_minutes',(select coalesce(sum(a.late_minutes),0) from public.attendance a where p_day is null or a.clock_in>=day_start and a.clock_in<day_end),
+   'revenue_total',(select coalesce(sum(total),0) from public.bills where status='Paid' and (p_day is null or created_at>=day_start and created_at<day_end)),
+   'revenue_booking',(select coalesce(sum(total),0) from public.bills where status='Paid' and kind='Booking' and (p_day is null or created_at>=day_start and created_at<day_end)),
+   'revenue_order',(select coalesce(sum(total),0) from public.bills where status='Paid' and kind='Order' and (p_day is null or created_at>=day_start and created_at<day_end)),
+   'revenue_event',(select coalesce(sum(total),0) from public.bills where status='Paid' and kind='Event' and (p_day is null or created_at>=day_start and created_at<day_end)),
+   'revenue_extension',(select coalesce(sum(total),0) from public.bills where status='Paid' and kind='Extension' and (p_day is null or created_at>=day_start and created_at<day_end)),
+   'best_sellers',coalesce((select jsonb_agg(jsonb_build_object('name',name,'qty',qty) order by qty desc, name) from (
+     select i.name, sum(i.qty)::int as qty from public.order_items i join public.orders o on o.order_id=i.order_id
+     where o.paid and o.status<>'Cancelled' and (p_day is null or o.created_at>=day_start and o.created_at<day_end) group by i.name) s),'[]'::jsonb)
   )),'has_more',false);
  end if;
 

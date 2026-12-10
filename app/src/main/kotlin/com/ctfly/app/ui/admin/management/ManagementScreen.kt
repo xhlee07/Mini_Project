@@ -29,6 +29,8 @@ import com.ctfly.app.database.remote.leaveRequestId
 import com.ctfly.app.database.remote.orderId
 import com.ctfly.app.database.remote.productId
 import com.ctfly.app.database.remote.promotionId
+import com.ctfly.app.database.remote.registrationId
+import com.ctfly.app.database.remote.bookingId
 import com.ctfly.app.database.remote.resourceId
 import com.ctfly.app.database.remote.rewardId
 import com.ctfly.app.database.remote.shiftId
@@ -750,18 +752,29 @@ fun ManagementScreen(vm: AppViewModel) {
                         "Payment / session / attendance date · Malaysia time",
                     )
                 }
-                val bills =
+                val paidBills =
                     vm.rows("bills").onStaffDay(vm, "reportHistoryDay", "created_at").filter {
-                        it.text("status", "Paid") == "Paid" && it.text("environment") != "test"
+                        it.text("status", "Paid") == "Paid"
                     }
+                val summary = report?.rows?.firstOrNull()
                 val totals =
-                    listOf("Booking", "Order", "Event", "Extension").map { kind ->
-                        kind to
-                            bills.filter { it.text("kind") == kind }.sumOf { it.optInt("total") }
-                    }
+                    if (summary?.has("revenue_total") == true)
+                        listOf(
+                            "Booking" to summary.optInt("revenue_booking"),
+                            "Order" to summary.optInt("revenue_order"),
+                            "Event" to summary.optInt("revenue_event"),
+                            "Extension" to summary.optInt("revenue_extension"),
+                        )
+                    else
+                        listOf("Booking", "Order", "Event", "Extension").map { kind ->
+                            kind to paidBills.filter { it.text("kind") == kind }.sumOf { it.optInt("total") }
+                        }
+                val revenue =
+                    if (summary?.has("revenue_total") == true) summary.optInt("revenue_total")
+                    else paidBills.sumOf { it.optInt("total") }
                 item {
                     Stat(
-                        money(bills.sumOf { it.optInt("total") }),
+                        money(revenue),
                         if (vm.field("reportHistoryDay").isBlank()) "Paid revenue · all time"
                         else "Paid revenue · selected date",
                         Lime,
@@ -798,71 +811,68 @@ fun ManagementScreen(vm: AppViewModel) {
                             "${report?.rows?.firstOrNull()?.optInt("completed_sessions") ?: "—"} completed sessions"
                         )
                         AppText(
-                            "${vm.rows("products").count{it.optBoolean("active", true) && it.optInt("stock")<=it.optInt("threshold")}} low-stock products"
+                            "${vm.rows("products").count{it.optBoolean("active", true) && it.optInt("stock")<=it.optInt("threshold")}} low-stock products now"
                         )
                         AppText(
                             "${report?.rows?.firstOrNull()?.optInt("worked_minutes") ?: "—"} worked minutes · ${report?.rows?.firstOrNull()?.optInt("late_minutes") ?: "—"} late minutes"
                         )
                     }
                 }
-                item { SectionTitle("Recent bills") }
-                items(
-                    vm.rows("bills").onStaffDay(vm, "reportHistoryDay", "created_at").filter {
-                        it.text("environment") != "test"
+                item { SectionTitle("Recent 10 bills") }
+                val recentBills =
+                    vm.rows("bills")
+                        .onStaffDay(vm, "reportHistoryDay", "created_at")
+                        .sortedByDescending { it.text("created_at") }
+                        .take(10)
+                if (recentBills.isEmpty())
+                    item {
+                        EmptyState(
+                            "No bills",
+                            "Counter and checkout payments show here for the selected date.",
+                        )
                     }
-                ) { b ->
-                    SurfaceCard {
-                        AppText(
-                            "${b.text("kind")} · ${money(b.optInt("total"))}",
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Chip(b.text("status", "Paid"))
-                        AppText(
-                            historyDateLabel(b.text("created_at")),
-                            color = Muted,
-                            fontSize = 12.sp,
-                        )
-                        if (
-                            b.text("status", "Paid") == "Paid" &&
-                                b.text("kind") != "Extension" &&
-                                b.text("environment") != "test"
-                        )
-                            TextButton(
-                                onClick = {
-                                    vm.openForm("void_bill", obj("bill_id" to b.billId()))
-                                }
-                            ) {
-                                AppText("Void unfulfilled payment")
+                else
+                    items(recentBills, key = { "bill-${it.billId()}" }) { b ->
+                        SurfaceCard {
+                            AppText(
+                                "${b.text("kind")} · ${money(b.optInt("total"))}",
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Chip(b.text("status", "Paid"))
+                                Chip(
+                                    if (b.text("environment") == "test") "Checkout" else "Counter",
+                                    Aqua,
+                                )
                             }
-                    }
-                }
-                item { SectionTitle("Best sellers") }
-                items(
-                    vm.rows("order_items")
-                        .filter { i ->
-                            vm.rows("orders").any {
-                                it.orderId() == i.text("order_id") &&
-                                    onStaffDay(
-                                        it.text("created_at"),
-                                        vm.field("reportHistoryDay"),
-                                    ) &&
-                                    it.optBoolean("paid") &&
-                                    it.text("status") != "Cancelled" &&
-                                    vm.rows("bills").none { bill ->
-                                        bill.text("source_id") == it.orderId() &&
-                                            bill.text("environment") == "test"
+                            AppText(
+                                historyDateLabel(b.text("created_at")),
+                                color = Muted,
+                                fontSize = 12.sp,
+                            )
+                            if (vm.canVoidBill(b))
+                                TextButton(
+                                    onClick = {
+                                        vm.openForm("void_bill", obj("bill_id" to b.billId()))
                                     }
-                            }
+                                ) {
+                                    AppText("Void unfulfilled payment")
+                                }
                         }
-                        .groupBy { it.text("name") }
-                        .entries
-                        .sortedByDescending { it.value.sumOf { it.optInt("qty") } }
-                ) { entry ->
-                    AppText(
-                        "${entry.key} · ${entry.value.sumOf{it.optInt("qty")}} sold",
-                        color = Muted,
-                    )
-                }
+                    }
+                item { SectionTitle("Best sellers") }
+                val sellers = reportSellers(summary, vm)
+                if (sellers.isEmpty())
+                    item {
+                        EmptyState(
+                            "No sales",
+                            "Paid café orders show here for the selected date.",
+                        )
+                    }
+                else
+                    items(sellers, key = { "seller-${it.first}" }) { (name, qty) ->
+                        AppText("$name · $qty sold", color = Muted)
+                    }
                 item {
                     Button(
                         onClick = {
@@ -977,4 +987,53 @@ private fun stockReasonLabel(reason: String): String {
         cleaned.isBlank() -> "Restock"
         else -> "Restock · $cleaned"
     }
+}
+
+private fun reportSellers(summary: JSONObject?, vm: AppViewModel): List<Pair<String, Int>> {
+    val listed = summary?.optJSONArray("best_sellers")
+    if (summary?.has("best_sellers") == true && listed != null) {
+        return (0 until listed.length()).mapNotNull { index ->
+            listed.optJSONObject(index)?.let { item -> item.text("name") to item.optInt("qty") }
+        }
+    }
+    return vm.rows("order_items")
+        .filter { item ->
+            vm.rows("orders").any { order ->
+                order.orderId() == item.text("order_id") &&
+                    onStaffDay(order.text("created_at"), vm.field("reportHistoryDay")) &&
+                    order.optBoolean("paid") &&
+                    order.text("status") != "Cancelled"
+            }
+        }
+        .groupBy { it.text("name") }
+        .map { (name, lines) -> name to lines.sumOf { it.optInt("qty") } }
+        .sortedByDescending { it.second }
+}
+
+private fun AppViewModel.canVoidBill(bill: JSONObject): Boolean {
+    if (bill.text("status", "Paid") != "Paid" || bill.text("environment") == "test") return false
+    val source = bill.text("source_id")
+    if (source.isBlank()) return false
+    return when (bill.text("kind")) {
+        "Booking" -> {
+            val booking = rows("bookings").find { it.bookingId() == source } ?: return false
+            booking.text("status") == "Confirmed" && startsLater(booking.text("starts_at"))
+        }
+        "Order" -> rows("orders").find { it.orderId() == source }?.text("status") == "Pending"
+        "Event" -> {
+            val registration =
+                rows("registrations").find { it.registrationId() == source } ?: return false
+            rows("events").find { it.eventId() == registration.eventId() }?.text("status") == "Open"
+        }
+        else -> false
+    }
+}
+
+private fun startsLater(value: String): Boolean {
+    val text = value.trim().replace(' ', 'T')
+    val instant =
+        runCatching { java.time.OffsetDateTime.parse(text).toInstant() }
+            .recoverCatching { java.time.Instant.parse(text) }
+            .getOrNull() ?: return false
+    return instant.isAfter(java.time.Instant.now())
 }
