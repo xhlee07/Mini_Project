@@ -557,7 +557,7 @@ fun ManagementScreen(vm: AppViewModel) {
                                 }
                         }
                     }
-                item { SectionTitle("Tasks assigned by admin") }
+                item { SectionTitle("Tasks assigned") }
                 val assignedTasks =
                     vm.rows("tasks")
                         .filter { task ->
