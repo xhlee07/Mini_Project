@@ -609,8 +609,32 @@ begin
   insert into bookings(user_id,resource_id,starts_at,ends_at,guests,total) values(me.profile_id,r.resource_id,st,en,(p_data->>'guests')::int,(r.rate*n+30)/60) returning booking_id into oid;
   result:=jsonb_build_object('message','Reserved. Pay at the counter before check-in.','id',oid);
  elsif p_action='cancel_booking' then
-  update bookings set status='Cancelled' where booking_id=(p_data->>'id')::uuid and user_id=me.profile_id and status='Reserved' and starts_at>now();
-  if not found then raise exception 'Only your unpaid, upcoming reservation can be cancelled.'; end if;
+ declare pay_id uuid; counter_bill bills;
+ begin
+  select * into b from bookings where booking_id=(p_data->>'id')::uuid and user_id=me.profile_id for update;
+  if b.booking_id is null then raise exception 'Only your own booking can be cancelled.'; end if;
+  if exists(select 1 from booking_extensions where booking_id=b.booking_id) then raise exception 'A booking with extra time cannot be cancelled here.'; end if;
+  if b.status='Reserved' and not b.paid and b.starts_at>now() then
+   update bookings set status='Cancelled' where booking_id=b.booking_id;
+   result:=jsonb_build_object('message','Reservation cancelled.');
+  elsif b.status='Confirmed' and b.paid and b.starts_at>now() then
+   select payment_id into pay_id from test_payments where kind='Booking' and source_id=b.booking_id and user_id=me.profile_id and status='Succeeded' order by settled_at desc nulls last limit 1;
+   if pay_id is not null then
+    perform private.test_payment_action('test_refund', jsonb_build_object('id', pay_id));
+    result:=jsonb_build_object('message','Booking cancelled. The checkout payment was refunded.');
+   else
+    select * into counter_bill from bills where kind='Booking' and source_id=b.booking_id and user_id=me.profile_id and status='Paid' and environment<>'test' order by created_at desc limit 1 for update;
+    if counter_bill.bill_id is null then raise exception 'No payment was found for this booking.'; end if;
+    update bookings set paid=false,status='Cancelled' where booking_id=b.booking_id and paid and status='Confirmed' and starts_at>now();
+    if not found then raise exception 'Only an upcoming paid booking can be cancelled.'; end if;
+    update bills set status='Void',void_reason='Customer cancelled before the session.' where bill_id=counter_bill.bill_id;
+    update profiles set points=points-counter_bill.points,spent=spent-counter_bill.total where profile_id=me.profile_id and points>=counter_bill.points;
+    if not found then raise exception 'Earned points have already been spent. Cannot cancel this booking.'; end if;
+    insert into points_transactions(user_id,points,reason) values(me.profile_id,-counter_bill.points,'Cancelled booking');
+    result:=jsonb_build_object('message','Booking cancelled. Collect the cash refund at the counter.');
+   end if;
+  else raise exception 'Only an upcoming booking can be cancelled.'; end if;
+ end;
  elsif p_action='extend_booking' then
   if me.role<>'admin' then raise exception 'Manager access required.'; end if;
   select * into b from bookings where booking_id=(p_data->>'id')::uuid for update;

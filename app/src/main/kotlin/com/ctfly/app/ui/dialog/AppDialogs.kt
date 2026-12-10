@@ -407,11 +407,23 @@ fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
         "end",
         "winner",
         "pay",
-        "extendPaid" ->
+        "extendPaid" -> {
+            val cancelTarget =
+                vm.rows("bookings").find { it.bookingId() == vm.field("cancelBooking") }
+            val cancelPaid =
+                cancelTarget?.text("status") == "Confirmed" && cancelTarget.optBoolean("paid")
+            val cancelOnline =
+                cancelPaid &&
+                    vm.rows("test_payments").any {
+                        it.text("kind") == "Booking" &&
+                            it.text("source_id") == cancelTarget?.bookingId() &&
+                            it.text("status") == "Succeeded"
+                    }
             DialogFrame(
                 when (dialog) {
                     "logout" -> "See you next session?"
-                    "cancelBooking" -> "Cancel this reservation?"
+                    "cancelBooking" ->
+                        if (cancelPaid) "Cancel this booking?" else "Cancel this reservation?"
                     "end" -> "End this session?"
                     "winner" -> "Confirm match winner?"
                     "extendPaid" -> "Add time to this session"
@@ -451,7 +463,14 @@ fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
                 AppText(
                     when (dialog) {
                         "logout" -> "Sign out of this account."
-                        "cancelBooking" -> "Your unpaid space will be released."
+                        "cancelBooking" ->
+                            when {
+                                cancelOnline ->
+                                    "The booking is cancelled and the checkout payment is refunded. Points from this payment are removed."
+                                cancelPaid ->
+                                    "The booking is cancelled. Collect the cash refund at the counter. Points from this payment are removed."
+                                else -> "Your unpaid space will be released."
+                            }
                         "end" -> "The prepaid package charge remains unchanged."
                         "winner" -> "${vm.field("winName")} will advance. Results are final."
                         "extendPaid" ->
@@ -523,6 +542,7 @@ fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
                     AppText("Confirm")
                 }
             }
+        }
     }
 }
 

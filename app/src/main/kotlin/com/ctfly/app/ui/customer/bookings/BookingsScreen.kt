@@ -73,7 +73,7 @@ fun BookingCard(vm: AppViewModel, b: JSONObject) {
                 fontWeight = FontWeight.Bold,
             )
         }
-        if (b.text("status") == "Confirmed")
+        if (b.text("status") == "Confirmed") {
             Button(
                 onClick = {
                     vm.set("selectedBooking", b.bookingId())
@@ -82,6 +82,16 @@ fun BookingCard(vm: AppViewModel, b: JSONObject) {
             ) {
                 AppText("Show entry QR")
             }
+            if (!vm.crew && bookingStartsLater(vm, b))
+                TextButton(
+                    onClick = {
+                        vm.set("cancelBooking", b.bookingId())
+                        vm.set("dialog", "cancelBooking")
+                    }
+                ) {
+                    AppText("Cancel booking")
+                }
+        }
         if (
             vm.rows("test_payments").any {
                 it.text("source_id") == b.bookingId() && it.text("status") == "Succeeded"
@@ -110,6 +120,9 @@ fun BookingCard(vm: AppViewModel, b: JSONObject) {
         }
     }
 }
+
+private fun bookingStartsLater(vm: AppViewModel, booking: JSONObject): Boolean =
+    (parseServerInstant(booking.text("starts_at"))?.toEpochMilli() ?: Long.MIN_VALUE) > vm.nowMillis
 
 @Composable
 fun BookingsScreen(vm: AppViewModel) {
