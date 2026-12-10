@@ -29,6 +29,7 @@ import com.ctfly.app.database.remote.registrationId
 import com.ctfly.app.database.remote.text
 import com.ctfly.app.domain.CafeZone
 import com.ctfly.app.domain.adult
+import com.ctfly.app.domain.parseServerInstant
 import com.ctfly.app.domain.payment.paymentMessageLabel
 import com.ctfly.app.notifications.PickupNotifications
 import com.ctfly.app.ui.customer.cafe.openCafeOrders
@@ -418,11 +419,8 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                     it.bookingId() == id &&
                         it.text("status") == "Confirmed" &&
                         it.optBoolean("paid") &&
-                        runCatching {
-                                java.time.Instant.parse(it.text("starts_at")).toEpochMilli() >
-                                    nowMillis
-                            }
-                            .getOrDefault(false)
+                        (parseServerInstant(it.text("starts_at"))?.toEpochMilli() ?: Long.MIN_VALUE) >
+                            nowMillis
                 }
             "Event" ->
                 rows("registrations").any { r ->
@@ -432,11 +430,8 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                         rows("events").any { e ->
                             e.eventId() == r.text("event_id") &&
                                 e.text("status") == "Open" &&
-                                runCatching {
-                                        java.time.Instant.parse(e.text("starts_at"))
-                                            .toEpochMilli() > nowMillis
-                                    }
-                                    .getOrDefault(false)
+                                (parseServerInstant(e.text("starts_at"))?.toEpochMilli()
+                                    ?: Long.MIN_VALUE) > nowMillis
                         }
                 }
             else -> false
@@ -659,11 +654,9 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         PickupNotifications.acceptSnapshot(getApplication(), snapshot)
         routePickupNotification()
         serverOffset =
-            runCatching {
-                    java.time.Instant.parse(snapshot.text("server_time")).toEpochMilli() -
-                        System.currentTimeMillis()
-                }
-                .getOrDefault(0L)
+            parseServerInstant(snapshot.text("server_time"))
+                ?.let { it.toEpochMilli() - System.currentTimeMillis() }
+                ?: 0L
         tick()
     }
 

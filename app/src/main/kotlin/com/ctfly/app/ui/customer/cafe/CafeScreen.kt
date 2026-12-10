@@ -77,10 +77,13 @@ fun CafeScreen(vm: AppViewModel) {
         LazyVerticalGrid(
             columns =
                 GridCells.Adaptive(if (LocalDensity.current.fontScale > 1.3f) 190.dp else 148.dp),
-            modifier = Modifier.fillMaxSize()
-                .padding(bottom = if (quantity > 0) 68.dp else 0.dp)
-                ,
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 16.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding =
+                PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    bottom = if (quantity > 0) 84.dp else 16.dp,
+                ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

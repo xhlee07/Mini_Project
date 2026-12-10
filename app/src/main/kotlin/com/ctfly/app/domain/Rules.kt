@@ -1,6 +1,8 @@
 package com.ctfly.app.domain
 
+import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -32,5 +34,15 @@ fun dateLabel(iso: String): String =
                 .format(DateTimeFormatter.ofPattern("dd MMM · h:mm a", Locale.ENGLISH))
         }
         .getOrDefault(iso.take(16))
+
+fun parseServerInstant(value: String?): Instant? {
+    val text = value?.trim()?.replace(' ', 'T')?.takeIf { it.isNotEmpty() } ?: return null
+    val normalized =
+        if (text.contains('T') && text.takeLast(3).matches(Regex("[+-]\\d{2}"))) "$text:00"
+        else text
+    return runCatching { OffsetDateTime.parse(normalized).toInstant() }
+        .recoverCatching { Instant.parse(normalized) }
+        .getOrNull()
+}
 
 fun bookingPrice(rate: Int, minutes: Int): Int = (rate * minutes + 30) / 60

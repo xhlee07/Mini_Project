@@ -529,7 +529,9 @@ fun EditorDialog(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
                             )
                         "save_product" ->
                             similarNameTaken(
-                                vm.rows("products").map { it.productId() to it.text("name") },
+                                vm.rows("products")
+                                    .filter { it.optBoolean("active", true) }
+                                    .map { it.productId() to it.text("name") },
                                 payload.text("name"),
                                 payload.text("product_id"),
                             )

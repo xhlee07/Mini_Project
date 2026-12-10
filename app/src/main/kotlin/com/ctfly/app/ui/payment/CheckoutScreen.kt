@@ -19,6 +19,7 @@ import com.ctfly.app.database.remote.billId
 import com.ctfly.app.database.remote.paymentId
 import com.ctfly.app.database.remote.text
 import com.ctfly.app.domain.money
+import com.ctfly.app.domain.parseServerInstant
 import com.ctfly.app.domain.payment.paymentMethodLabel
 import com.ctfly.app.domain.payment.paymentReferenceLabel
 import com.ctfly.app.state.AppViewModel
@@ -32,7 +33,6 @@ import com.ctfly.app.ui.common.Muted
 import com.ctfly.app.ui.common.Orange
 import com.ctfly.app.ui.common.SurfaceCard
 import com.ctfly.app.ui.common.tr
-import java.time.Instant
 
 @Composable
 private fun PaymentNotice() {
@@ -50,9 +50,10 @@ fun PayButton(vm: AppViewModel, kind: String, id: String) {
 @Composable
 fun HoldCountdown(vm: AppViewModel, deadline: String) {
     val seconds =
-        runCatching { (Instant.parse(deadline).toEpochMilli() - vm.nowMillis) / 1000 }
-            .getOrDefault(0)
-            .coerceAtLeast(0)
+        parseServerInstant(deadline)
+            ?.let { (it.toEpochMilli() - vm.nowMillis) / 1000 }
+            ?.coerceAtLeast(0)
+            ?: 0L
     AppText(
         tr("Checkout hold: %s").format("%02d:%02d".format(seconds / 60, seconds % 60)),
         color = if (seconds == 0L) Orange else Muted,
@@ -72,8 +73,8 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
     val feedback = vm.validationError.ifBlank { vm.message }
     val expired =
         q.text("expires_at").isNotBlank() &&
-            runCatching { Instant.parse(q.text("expires_at")).toEpochMilli() <= vm.nowMillis }
-                .getOrDefault(true)
+            (parseServerInstant(q.text("expires_at"))?.let { it.toEpochMilli() <= vm.nowMillis }
+                ?: true)
     LaunchedEffect(expired) { if (expired) vm.refresh(silent = true) }
     LaunchedEffect(vm.field("checkoutSource")) {
         if (pay.paymentId().isBlank() && vm.checkoutQuote.length() == 0) vm.reloadCheckout()

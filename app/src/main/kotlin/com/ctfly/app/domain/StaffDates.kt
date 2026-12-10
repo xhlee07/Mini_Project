@@ -68,7 +68,7 @@ fun StaffDateFilter(vm: AppViewModel, key: String, label: String) {
     val compactPicker = screenHeight < 500
     var picking by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        AppText(label, color = Muted, fontSize = 12.sp)
+        if (label.isNotBlank()) AppText(label, color = Muted, fontSize = 12.sp)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),

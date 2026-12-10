@@ -24,6 +24,7 @@ import com.ctfly.app.database.remote.billId
 import com.ctfly.app.database.remote.text
 import com.ctfly.app.domain.CafeZone
 import com.ctfly.app.domain.money
+import com.ctfly.app.domain.parseServerInstant
 import com.ctfly.app.domain.payment.paymentMethodLabel
 import com.ctfly.app.domain.payment.paymentReferenceLabel
 import com.ctfly.app.domain.payment.paymentVoidReason
@@ -38,17 +39,15 @@ import java.io.File
 import org.json.JSONObject
 
 fun receiptDate(value: String): String =
-    runCatching {
-            java.time.Instant.parse(value)
-                .atZone(CafeZone)
-                .format(
-                    java.time.format.DateTimeFormatter.ofPattern(
-                        "dd MMM yyyy · h:mm a",
-                        java.util.Locale.ENGLISH,
-                    )
-                )
-        }
-        .getOrDefault(value)
+    parseServerInstant(value)
+        ?.atZone(CafeZone)
+        ?.format(
+            java.time.format.DateTimeFormatter.ofPattern(
+                "dd MMM yyyy · h:mm a",
+                java.util.Locale.ENGLISH,
+            )
+        )
+        ?: value
 
 fun receiptLines(b: JSONObject): List<String> = buildList {
     add("CTFLY GAMING CAFE")
@@ -58,12 +57,10 @@ fun receiptLines(b: JSONObject): List<String> = buildList {
         add("NO MONEY WAS CHARGED")
     }
     val stamp =
-        runCatching {
-                java.time.Instant.parse(b.text("created_at"))
-                    .atZone(CafeZone)
-                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
-            }
-            .getOrDefault("")
+        parseServerInstant(b.text("created_at"))
+            ?.atZone(CafeZone)
+            ?.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
+            ?: ""
     add("------------------------------------")
     add("RECEIPT DETAILS")
     add("Receipt no.: CT-$stamp-${b.billId().uppercase(java.util.Locale.ROOT)}")
@@ -407,8 +404,7 @@ fun ReceiptContent(vm: AppViewModel) {
         if (d.text("resource").isNotBlank())
             AppText(d.text("resource"), color = Muted, fontSize = 13.sp, localize = false)
         val start = d.text("starts_at", b.text("created_at"))
-        val parsedStart =
-            runCatching { java.time.Instant.parse(start).atZone(CafeZone) }.getOrNull()
+        val parsedStart = parseServerInstant(start)?.atZone(CafeZone)
         if (parsedStart != null) {
             ReceiptSummaryRow(
                 "Date",
@@ -419,9 +415,7 @@ fun ReceiptContent(vm: AppViewModel) {
                     )
                 ),
             )
-            val end =
-                runCatching { java.time.Instant.parse(d.text("ends_at")).atZone(CafeZone) }
-                    .getOrNull()
+            val end = parseServerInstant(d.text("ends_at"))?.atZone(CafeZone)
             val timeFormat =
                 java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH)
             val endText =
