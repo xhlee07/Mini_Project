@@ -9,16 +9,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ctfly.app.database.remote.eventId
 import com.ctfly.app.database.remote.obj
 import com.ctfly.app.database.remote.registrationId
@@ -126,19 +123,16 @@ fun EventsScreen(vm: AppViewModel) {
                         }
                     }
                 }
-                val matches = vm.rows("matches").filter { it.text("event_id") == e.eventId() }
-                if (matches.isNotEmpty()) {
-                    HorizontalDivider()
-                    AppText("Tournament bracket", fontWeight = FontWeight.Bold)
-                    matches.forEach { m ->
-                        AppText(
-                            "R${m.optInt("round")} · ${m.text("team_a","TBD")}  vs  ${m.text("team_b","Bye / TBD")}" +
-                                (if (m.optBoolean("done")) "  → ${m.text("team_winner", m.text("winner"))}" else ""),
-                            fontSize = 12.sp,
-                            color = Muted,
-                        )
+                if (vm.rows("matches").any { it.text("event_id") == e.eventId() })
+                    TextButton(
+                        onClick = {
+                            vm.set("matchesEvent", e.eventId())
+                            vm.set("matchesRecord", "false")
+                            vm.set("dialog", "eventMatches")
+                        }
+                    ) {
+                        AppText("Match")
                     }
-                }
             }
         }
         if (events.isEmpty())

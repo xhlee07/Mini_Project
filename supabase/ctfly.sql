@@ -1551,7 +1551,7 @@ create table public.promotions (
  scope text not null check(scope in ('All','Booking','Order','Event')), benefit text not null check(benefit in ('Percentage','Fixed','Free')),
  amount int not null check(amount>=0), resource_kind text not null default 'All', max_minutes int not null default 0 check(max_minutes between 0 and 180),
  starts_at timestamptz not null, ends_at timestamptz not null check(ends_at>starts_at), usage_limit int not null check(usage_limit between 1 and 1000000),
- per_user_limit int not null default 1 check(per_user_limit between 1 and 100), active boolean not null default true,
+ per_user_limit int not null default 1 check(per_user_limit between 1 and 100), active boolean not null default true, removed boolean not null default false,
  target_user uuid references public."User"(user_id), created_by uuid not null references public.staff(staff_id), created_at timestamptz not null default now());
 create index promotions_target_idx on public.promotions(target_user);create index promotions_creator_idx on public.promotions(created_by);
 alter table public.promotions enable row level security;revoke all on public.promotions from public,anon,authenticated;
@@ -1584,7 +1584,7 @@ begin
  target:=nullif(d->>'target_user','')::uuid;
  if target is not null and not exists(select 1 from profiles where profile_id=target and active and role='customer') then raise exception 'Selected customer is unavailable. Refresh the customer list.'; end if;
  if nullif(coalesce(d->>'promotion_id',d->>'id'),'') is not null then
-  select * into promo from promotions where promotion_id=nullif(coalesce(d->>'promotion_id',d->>'id'),'')::uuid for update;if promo.promotion_id is null then raise exception 'Promo code no longer exists.';end if;
+  select * into promo from promotions where promotion_id=nullif(coalesce(d->>'promotion_id',d->>'id'),'')::uuid and not removed for update;if promo.promotion_id is null then raise exception 'Promo code no longer exists.';end if;
   if exists(select 1 from promo_claims where promotion_id=promo.promotion_id and status in ('Held','Redeemed')) and (code_value<>promo.code or benefit_type<>promo.benefit or amt<>promo.amount or d->>'scope'<>promo.scope or target is distinct from promo.target_user or lim<promo.usage_limit or peruser<promo.per_user_limit or coalesce(d->>'resource_kind','All')<>promo.resource_kind or maxmins<>promo.max_minutes or begin_at<>promo.starts_at or finish_at<>promo.ends_at) then raise exception 'This code has payment claims. Keep its benefit, customer and limits, or create another code.';end if;
   update promotions set title=btrim(d->>'title'),code=code_value,scope=d->>'scope',benefit=benefit_type,amount=amt,resource_kind=coalesce(d->>'resource_kind','All'),max_minutes=maxmins,starts_at=begin_at,ends_at=finish_at,usage_limit=lim,per_user_limit=peruser,target_user=target,active=coalesce((d->>'active')::boolean,true) where promotion_id=promo.promotion_id returning promotion_id into result_id;
  else insert into promotions(code,title,scope,benefit,amount,resource_kind,max_minutes,starts_at,ends_at,usage_limit,per_user_limit,target_user,created_by)
@@ -1592,12 +1592,25 @@ begin
  return jsonb_build_object('id',result_id,'message','Promo code saved.');
 end $$;
 
+create function private.delete_promotion(d jsonb) returns jsonb
+language plpgsql set search_path=public, extensions, pg_temp as $$
+declare me profiles; pid uuid;
+begin
+ select * into me from profiles where profile_id=public.ctfly_uid() and active and role='admin';
+ if me.profile_id is null then raise exception 'Manager access required.'; end if;
+ pid:=nullif(coalesce(d->>'promotion_id',d->>'id'),'')::uuid;
+ if pid is null then raise exception 'Choose a promo code.'; end if;
+ update promotions set removed=true, active=false where promotion_id=pid and not removed;
+ if not found then raise exception 'Promo code no longer exists. Refresh the list.'; end if;
+ return jsonb_build_object('message','Promo code deleted.');
+end $$;
+
 create function private.apply_promotion(code_value text,q jsonb,uid uuid) returns jsonb
 language plpgsql set search_path=public, extensions, pg_temp as $$
 declare promo promotions; deduction int; held_count int; customer_count int;
 begin
  if coalesce(btrim(code_value),'')='' then return q;end if;
- select * into promo from promotions where code=upper(btrim(code_value)) for update;
+ select * into promo from promotions where code=upper(btrim(code_value)) and not removed for update;
  if promo.promotion_id is null then raise exception 'Promo code does not exist. Check the code.';end if;
  if not promo.active then raise exception 'Promo code has been disabled.';end if;
  if promo.starts_at>now() then raise exception 'Promo code is not active yet. Check its starting date / time.';end if;
@@ -1707,7 +1720,7 @@ revoke all on function public.ctfly_receipt_worker(text,text,jsonb) from public,
 do $$ declare def text;begin
  def:=pg_get_functiondef('public.ctfly_action(text,jsonb,uuid)'::regprocedure);
  def:=replace(def,'perform expire_bookings();','perform private.validate_club_input(p_action,p_data); perform expire_bookings();');
- def:=replace(def,'if p_action in (''test_quote''', 'if p_action=''save_event'' then result:=private.save_club_event(p_data); elsif p_action=''save_promotion'' then result:=private.save_promotion(p_data); elsif p_action in (''receipt_detail'',''receipt_email'') then result:=private.receipt_action(p_action,p_data); elsif p_action in (''test_quote''');
+ def:=replace(def,'if p_action in (''test_quote''', 'if p_action=''save_event'' then result:=private.save_club_event(p_data); elsif p_action=''save_promotion'' then result:=private.save_promotion(p_data); elsif p_action=''delete_promotion'' then result:=private.delete_promotion(p_data); elsif p_action in (''receipt_detail'',''receipt_email'') then result:=private.receipt_action(p_action,p_data); elsif p_action in (''test_quote''');
  def:=regexp_replace(def,'if r.resource_id is null or r.status<>''Available''.*?Choose an available space, valid time and group size[.]''; end if;', 'if n<30 then raise exception ''Duration: minimum 30 minutes.'';end if;','s');
  def:=replace(def,'(r.rate*n+30)/60','((r.rate::bigint*n+30)/60)::int');
  def:=replace(def,'select * into ev from events where event_id=(p_data->>''event_id'')::bigint for update;', 'select * into ev from events where event_id=(p_data->>''event_id'')::bigint for update; if p_action=''register_event'' and coalesce(ev.registration_closes_at,ev.starts_at)<=now() then raise exception ''Registration closing date / time has passed.'';end if;');
@@ -1718,7 +1731,7 @@ do $$ declare def text;begin
  def:=pg_get_functiondef('public.ctfly_snapshot()'::regprocedure);
  def:=replace(def,'return result;', $patch$
  result:=result||jsonb_build_object('receipt_emails',coalesce((select jsonb_agg(to_jsonb(j)-'user_id' order by created_at desc) from receipt_email_jobs j where j.user_id=me.profile_id or crew),'[]'::jsonb));
- if crew then result:=result||jsonb_build_object('events',coalesce((select jsonb_agg(e order by starts_at desc) from events e),'[]'::jsonb),'promotions',coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object('used',(select count(*) from promo_claims c where c.promotion_id=p.promotion_id and c.status='Redeemed'))) from promotions p),'[]'::jsonb));end if;
+ if crew then result:=result||jsonb_build_object('events',coalesce((select jsonb_agg(e order by starts_at desc) from events e),'[]'::jsonb),'promotions',coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object('used',(select count(*) from promo_claims c where c.promotion_id=p.promotion_id and c.status='Redeemed'))) from promotions p where not p.removed),'[]'::jsonb));end if;
  return result;$patch$);execute def;
  def:=pg_get_functiondef('private.test_quote(text,uuid,uuid)'::regprocedure);
  def:=replace(def,'''detail'',b.starts_at,''price'',b.total','''detail'',b.starts_at,''resource_kind'',r.kind,''zone'',r.zone,''starts_at'',b.starts_at,''ends_at'',b.ends_at,''duration_minutes'',extract(epoch from b.ends_at-b.starts_at)::int/60,''price'',b.total');execute def;

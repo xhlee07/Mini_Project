@@ -8,11 +8,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ctfly.app.BuildConfig
 import com.ctfly.app.database.remote.rows
 import com.ctfly.app.database.remote.eventId
@@ -31,6 +33,7 @@ import com.ctfly.app.ui.common.EmptyState
 import com.ctfly.app.ui.common.FilterRow
 import com.ctfly.app.ui.common.Lime
 import com.ctfly.app.ui.common.Muted
+import com.ctfly.app.ui.common.Orange
 import com.ctfly.app.ui.common.Photo
 import com.ctfly.app.ui.common.SurfaceCard
 import com.ctfly.app.ui.dialog.DialogFrame
@@ -138,6 +141,90 @@ fun CompetitionEntriesDialog(vm: AppViewModel) {
 }
 
 @Composable
+fun EventMatchesDialog(vm: AppViewModel) {
+    val eventId = vm.field("matchesEvent")
+    val event = vm.rows("events").find { it.eventId() == eventId }
+    val matches =
+        vm.rows("matches")
+            .filter { it.text("event_id") == eventId }
+            .sortedWith(compareBy({ it.optInt("round") }, { it.optInt("slot") }))
+    val canRecord = vm.field("matchesRecord") == "true"
+    DialogFrame("Match", vm) {
+        event?.let {
+            AppText(it.text("name"), fontWeight = FontWeight.Bold, localize = false)
+            AppText(
+                "${it.text("game")} · ${matches.size} match${if (matches.size == 1) "" else "es"}",
+                color = Muted,
+                fontSize = 13.sp,
+            )
+        }
+        if (matches.isEmpty()) AppText("No matches yet.", color = Muted)
+        for (m in matches) {
+            val teamA = m.text("team_a", "TBD")
+            val teamB = m.text("team_b", "Bye / TBD")
+            val ready = m.text("team_a").isNotEmpty() && m.text("team_b").isNotEmpty()
+            val done = m.optBoolean("done")
+            val winner = m.text("team_winner", m.text("winner"))
+            SurfaceCard {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Chip("R${m.optInt("round")}", Aqua)
+                    when {
+                        done -> Chip("Done", Lime)
+                        ready -> Chip("Open", Orange)
+                        else -> Chip("Waiting", Muted)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    AppText(
+                        teamA,
+                        fontWeight = FontWeight.Bold,
+                        localize = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AppText("vs", color = Muted, fontSize = 12.sp)
+                    AppText(
+                        teamB,
+                        fontWeight = FontWeight.Bold,
+                        localize = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (done)
+                    AppText("Winner: $winner", color = Lime, fontWeight = FontWeight.SemiBold)
+                else if (canRecord && ready)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(m.text("team_a"), m.text("team_b")).forEach { teamName ->
+                            OutlinedButton(
+                                onClick = {
+                                    vm.set("winMatch", m.text("id"))
+                                    vm.set("winTeam", teamName)
+                                    vm.set("winName", teamName)
+                                    vm.set("dialog", "winner")
+                                },
+                                enabled = !vm.busy,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                AppText("$teamName wins", fontSize = 12.sp, localize = false)
+                            }
+                        }
+                    }
+            }
+        }
+    }
+}
+
+@Composable
 fun StaffEventsScreen(vm: AppViewModel) {
     val tab = vm.field("staffEventsTab", "Competitions")
     LazyColumn(
@@ -169,13 +256,25 @@ fun StaffEventsScreen(vm: AppViewModel) {
                         "${e.text("game")} · ${money(e.optInt("fee"))} / team · ${e.optInt("capacity")} slots"
                     )
                     EventInformation(e)
-                    OutlinedButton(
-                        onClick = {
-                            vm.set("entriesEvent", e.eventId())
-                            vm.set("dialog", "competitionEntries")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                vm.set("entriesEvent", e.eventId())
+                                vm.set("dialog", "competitionEntries")
+                            }
+                        ) {
+                            AppText("Entries")
                         }
-                    ) {
-                        AppText("Entries")
+                        if (vm.rows("matches").any { it.text("event_id") == e.eventId() })
+                            OutlinedButton(
+                                onClick = {
+                                    vm.set("matchesEvent", e.eventId())
+                                    vm.set("matchesRecord", "false")
+                                    vm.set("dialog", "eventMatches")
+                                }
+                            ) {
+                                AppText("Match")
+                            }
                     }
                 }
             }
@@ -188,7 +287,9 @@ fun StaffEventsScreen(vm: AppViewModel) {
                 }
         } else {
             items(
-                vm.rows("promotions").onStaffDay(vm, "eventHistoryDay", "starts_at"),
+                vm.rows("promotions")
+                    .filter { !it.optBoolean("removed") }
+                    .onStaffDay(vm, "eventHistoryDay", "starts_at"),
                 key = { it.promotionId() },
             ) { p ->
                 SurfaceCard {
@@ -219,7 +320,12 @@ fun StaffEventsScreen(vm: AppViewModel) {
                     AppText(if (p.optBoolean("active")) "Enabled" else "Disabled", color = Muted)
                 }
             }
-            if (vm.rows("promotions").onStaffDay(vm, "eventHistoryDay", "starts_at").isEmpty())
+            if (
+                vm.rows("promotions")
+                    .filter { !it.optBoolean("removed") }
+                    .onStaffDay(vm, "eventHistoryDay", "starts_at")
+                    .isEmpty()
+            )
                 item {
                     EmptyState(
                         "No promo codes yet",

@@ -39,6 +39,7 @@ import com.ctfly.app.domain.bookingPrice
 import com.ctfly.app.domain.money
 import com.ctfly.app.state.AppViewModel
 import com.ctfly.app.ui.admin.events.CompetitionEntriesDialog
+import com.ctfly.app.ui.admin.events.EventMatchesDialog
 import com.ctfly.app.ui.common.AppText
 import com.ctfly.app.ui.common.Aqua
 import com.ctfly.app.ui.common.Chip
@@ -75,7 +76,11 @@ fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
     val closePayment = {
         vm.set(
             "dialog",
-            if (dialog == "pay" && vm.field("paymentKind") == "Event") "competitionEntries" else "",
+            when {
+                dialog == "pay" && vm.field("paymentKind") == "Event" -> "competitionEntries"
+                dialog == "winner" && vm.field("matchesEvent").isNotBlank() -> "eventMatches"
+                else -> ""
+            },
         )
     }
     when (dialog) {
@@ -374,17 +379,32 @@ fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
             }
         "attendance" -> AttendanceDialog(vm)
         "deleteItem" -> {
-            val cancellingLeave = vm.field("deleteAction") == "delete_leave"
+            val action = vm.field("deleteAction")
+            val cancellingLeave = action == "delete_leave"
             DialogFrame(
                 if (cancellingLeave) "Cancel this leave request?"
                 else "Delete ${vm.field("deleteLabel")}?",
                 vm,
             ) {
                 AppText(
-                    if (cancellingLeave)
-                        "This pending request leaves your list and the manager's decisions."
-                    else
-                        "It leaves this manager list. A space with a live booking, or a competition with a paid entry, stays until that is resolved.",
+                    when (action) {
+                        "save_resource" ->
+                            "This space leaves the manager list and is marked Retired. A space with a reserved, confirmed, or active booking stays until those bookings are resolved."
+                        "delete_category" -> "This category is removed from the list."
+                        "save_product" ->
+                            "This product leaves the inventory list. Past stock records stay."
+                        "save_event" ->
+                            "This competition leaves the list and is marked Cancelled. A competition with an entry stays until that entry is resolved."
+                        "delete_reward" ->
+                            "This reward leaves the rewards list. Customers can no longer redeem it."
+                        "delete_promotion" ->
+                            "This promo code leaves the list. Customers can no longer use it."
+                        "delete_ticket" -> "This issue leaves the equipment list."
+                        "delete_handover" ->
+                            "This note leaves the shift journal, including who has read it."
+                        else ->
+                            "This pending request leaves your list and the manager's decisions."
+                    },
                     color = Muted,
                 )
                 Button(
@@ -392,9 +412,9 @@ fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
                         val body =
                             runCatching { JSONObject(vm.field("deleteBody", "{}")) }
                                 .getOrDefault(JSONObject())
-                        vm.action(vm.field("deleteAction"), body) { vm.set("dialog", "") }
+                        vm.action(action, body) { vm.set("dialog", "") }
                     },
-                    enabled = !vm.busy && vm.field("deleteAction").isNotBlank(),
+                    enabled = !vm.busy && action.isNotBlank(),
                 ) {
                     AppText(if (cancellingLeave) "Cancel request" else "Delete")
                 }
@@ -402,6 +422,7 @@ fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
         }
         "form" -> EditorDialog(vm, onPickProductPhoto)
         "competitionEntries" -> CompetitionEntriesDialog(vm)
+        "eventMatches" -> EventMatchesDialog(vm)
         "logout",
         "cancelBooking",
         "end",
@@ -506,7 +527,11 @@ fun AppDialogs(vm: AppViewModel, onPickProductPhoto: (String) -> Unit = {}) {
                                         "winner" to vm.field("winTeam"),
                                     ),
                                 ) {
-                                    vm.set("dialog", "")
+                                    vm.set(
+                                        "dialog",
+                                        if (vm.field("matchesEvent").isNotBlank()) "eventMatches"
+                                        else "",
+                                    )
                                 }
                             "extendPaid" ->
                                 vm.action(

@@ -402,6 +402,14 @@ fun ManagementScreen(vm: AppViewModel) {
                             TextButton(onClick = { vm.openForm("save_event", e) }) {
                                 AppText("Edit")
                             }
+                            TextButton(
+                                onClick = {
+                                    vm.set("entriesEvent", e.eventId())
+                                    vm.set("dialog", "competitionEntries")
+                                }
+                            ) {
+                                AppText("Entries")
+                            }
                             if (e.text("status") == "Open")
                                 TextButton(
                                     onClick = {
@@ -411,40 +419,17 @@ fun ManagementScreen(vm: AppViewModel) {
                                 ) {
                                     AppText("Generate bracket")
                                 }
-                        }
-                        vm.rows("matches")
-                            .filter { it.text("event_id") == e.eventId() }
-                            .forEach { m ->
-                                AppText(
-                                    "R${m.optInt("round")} · ${m.text("team_a","TBD")} vs ${m.text("team_b","Bye / TBD")}",
-                                    fontSize = 12.sp,
-                                )
-                                if (m.optBoolean("done"))
-                                    AppText(
-                                        "Winner: ${m.text("team_winner", m.text("winner"))}",
-                                        color = Lime,
-                                        fontSize = 12.sp,
-                                    )
-                                else if (m.text("team_a").isNotEmpty() && m.text("team_b").isNotEmpty())
-                                    Row {
-                                        listOf("team_a", "team_b").forEach { nameKey ->
-                                            val teamName = m.text(nameKey)
-                                            TextButton(
-                                                onClick = {
-                                                    vm.set("winMatch", m.text("id"))
-                                                    vm.set("winTeam", teamName)
-                                                    vm.set("winName", teamName)
-                                                    vm.set("dialog", "winner")
-                                                }
-                                            ) {
-                                                AppText(
-                                                    "$teamName wins",
-                                                    fontSize = 11.sp,
-                                                )
-                                            }
-                                        }
+                            if (vm.rows("matches").any { it.text("event_id") == e.eventId() })
+                                TextButton(
+                                    onClick = {
+                                        vm.set("matchesEvent", e.eventId())
+                                        vm.set("matchesRecord", "true")
+                                        vm.set("dialog", "eventMatches")
                                     }
-                            }
+                                ) {
+                                    AppText("Match")
+                                }
+                        }
                     }
                 }
             }
@@ -645,7 +630,10 @@ fun ManagementScreen(vm: AppViewModel) {
                         AppText("Create promo code")
                     }
                 }
-                val promos = vm.rows("promotions").onStaffDay(vm, "managerPromoHistoryDay", "starts_at")
+                val promos =
+                    vm.rows("promotions")
+                        .filter { !it.optBoolean("removed") }
+                        .onStaffDay(vm, "managerPromoHistoryDay", "starts_at")
                 if (promos.isEmpty())
                     item {
                         EmptyState(
@@ -656,12 +644,25 @@ fun ManagementScreen(vm: AppViewModel) {
                 else
                     items(promos, key = { "promo-${it.promotionId()}" }) { p ->
                         SurfaceCard {
-                            AppText(
-                                p.text("code"),
-                                fontWeight = FontWeight.Bold,
-                                color = Lime,
-                                localize = false,
-                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AppText(
+                                    p.text("code"),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Lime,
+                                    localize = false,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                RubbishButton(!vm.busy) {
+                                    vm.confirmDelete(
+                                        p.text("code"),
+                                        "delete_promotion",
+                                        p,
+                                    )
+                                }
+                            }
                             AppText(p.text("title"))
                             AppText(
                                 "${p.text("scope")} · " +
