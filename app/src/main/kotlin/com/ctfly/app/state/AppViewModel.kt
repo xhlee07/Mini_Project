@@ -231,6 +231,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         set("checkoutPromoCode", "")
         set("checkoutAppliedCode", "")
         set("checkoutCancelRequest", "")
+        set("checkoutCounterConfirmed", "")
         message = ""
         clearValidationError()
         set("page", "Checkout")
@@ -252,6 +253,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         set("checkoutSource", payment.text("source_id"))
         set("checkoutPayment", payment.paymentId())
         set("checkoutResult", payment.toString())
+        set("checkoutCounterConfirmed", "")
         set("page", "Checkout")
     }
 
@@ -380,7 +382,9 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                 if (admin) "Manage" else if (crew) "Transactions" else "Discover",
             )
         val settled =
-            !cancelled && currentCheckoutPayment().text("status") in listOf("Succeeded", "Refunded")
+            !cancelled &&
+                (field("checkoutCounterConfirmed") == "true" ||
+                    currentCheckoutPayment().text("status") in listOf("Succeeded", "Refunded"))
         val destination =
             when {
                 !crew && kind == "Order" && !cancelled -> {
@@ -401,6 +405,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                 "checkoutPayment",
                 "checkoutResult",
                 "checkoutCancelRequest",
+                "checkoutCounterConfirmed",
             )
             .forEach { set(it, "") }
         set("page", destination)
@@ -506,6 +511,20 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
             ),
             onResult = ::acceptCheckoutPayment,
         )
+    }
+
+    fun confirmPayAtCounter() {
+        val kind = field("checkoutKind")
+        if (checkoutLeaving || kind !in listOf("Booking", "Event")) return
+        action(
+            "pay_at_counter",
+            obj(
+                "kind" to kind,
+                "id" to field("checkoutSource"),
+            ),
+        ) {
+            set("checkoutCounterConfirmed", "true")
+        }
     }
 
     fun confirmCheckoutPayment() = resolveCheckoutPayment("Success")
@@ -1264,6 +1283,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                     "checkoutKind",
                     "checkoutPayment",
                     "checkoutResult",
+                    "checkoutCounterConfirmed",
                 )
                 .forEach { saved.remove<String>(it) }
             fieldVersion++
@@ -1310,7 +1330,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
             set("pendingBody", "")
             set("pendingRequest", "")
             message =
-                if (name.startsWith("test_") || name == "order") ""
+                if (name.startsWith("test_") || name == "order" || name == "pay_at_counter") ""
                 else paymentMessageLabel(result.text("message", "Saved"))
             onSuccess()
             onResult(result)
