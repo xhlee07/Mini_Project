@@ -5,6 +5,7 @@ fun paymentMethodLabel(method: String): String =
         "TNG" -> "Touch ’n Go eWallet"
         "FPX" -> "Online banking (FPX)"
         "Card" -> "Debit / credit card"
+        "Counter" -> "Pay at counter"
         else -> method
     }
 
