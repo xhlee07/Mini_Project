@@ -232,6 +232,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         set("checkoutAppliedCode", "")
         set("checkoutCancelRequest", "")
         set("checkoutCounterConfirmed", "")
+        set("checkoutReview", "")
         message = ""
         clearValidationError()
         set("page", "Checkout")
@@ -254,6 +255,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         set("checkoutPayment", payment.paymentId())
         set("checkoutResult", payment.toString())
         set("checkoutCounterConfirmed", "")
+        set("checkoutReview", "")
         set("page", "Checkout")
     }
 
@@ -306,6 +308,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                         val order = rows("orders").find { it.orderId() == source }
                         if (
                             order?.optBoolean("paid") == true ||
+                                field("checkoutCounterConfirmed") == "true" ||
                                 payment.text("status") in listOf("Succeeded", "Refunded")
                         ) {
                             finishCheckoutExit(false)
@@ -375,28 +378,11 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         checkoutQuote = JSONObject()
         checkoutError = ""
         clearValidationError()
-        val kind = field("checkoutKind")
-        val origin =
+        val destination =
             field(
                 "checkoutReturn",
                 if (admin) "Manage" else if (crew) "Transactions" else "Discover",
             )
-        val settled =
-            !cancelled &&
-                (field("checkoutCounterConfirmed") == "true" ||
-                    currentCheckoutPayment().text("status") in listOf("Succeeded", "Refunded"))
-        val destination =
-            when {
-                !crew && kind == "Order" && !cancelled -> {
-                    set("bookingTab", "Orders")
-                    "Bookings"
-                }
-                !crew && settled && origin != "Bookings" -> {
-                    if (kind == "Booking") set("bookingTab", "Spaces")
-                    "Bookings"
-                }
-                else -> origin
-            }
         if (cancelled) message = "Order cancelled. Place a new order when you're ready."
         listOf(
                 "checkoutReturn",
@@ -406,6 +392,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
                 "checkoutResult",
                 "checkoutCancelRequest",
                 "checkoutCounterConfirmed",
+                "checkoutReview",
             )
             .forEach { set(it, "") }
         set("page", destination)
@@ -513,9 +500,14 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         )
     }
 
+    fun reviewPayAtCounter() {
+        if (checkoutLeaving || busy) return
+        set("checkoutReview", "counter")
+    }
+
     fun confirmPayAtCounter() {
         val kind = field("checkoutKind")
-        if (checkoutLeaving || kind !in listOf("Booking", "Event")) return
+        if (checkoutLeaving || kind !in listOf("Booking", "Order", "Event")) return
         action(
             "pay_at_counter",
             obj(
@@ -524,6 +516,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
             ),
         ) {
             set("checkoutCounterConfirmed", "true")
+            set("checkoutReview", "")
         }
     }
 

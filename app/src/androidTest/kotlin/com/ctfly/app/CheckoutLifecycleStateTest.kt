@@ -200,7 +200,11 @@ class CheckoutLifecycleStateTest {
             vm!!.currentCheckoutPayment().text("status") == "Succeeded" && !vm!!.busy
         }
         change { it.leaveCheckout() }
-        compose.waitUntil(8000) { vm!!.field("page") == "Bookings" }
+        compose.waitUntil(8000) { vm!!.field("page") == "Café" && !vm!!.checkoutLeaving }
+        change {
+            it.set("page", "Bookings")
+            it.set("bookingTab", "Orders")
+        }
         compose.onNodeWithText("Order #${orderId.take(8)}").assertIsDisplayed()
         assertTrue(gateway.cancellationRequests.isEmpty())
         assertTrue(gateway.fixture.rows("orders").single().optBoolean("paid"))
@@ -217,7 +221,7 @@ class CheckoutLifecycleStateTest {
             it.confirmCheckoutPayment()
             it.leaveCheckout()
         }
-        compose.waitUntil(8000) { vm!!.field("page") == "Bookings" && !vm!!.checkoutLeaving }
+        compose.waitUntil(8000) { vm!!.field("page") == "Café" && !vm!!.checkoutLeaving }
         assertTrue(gateway.fixture.rows("orders").single().optBoolean("paid"))
         assertTrue(gateway.cancellationRequests.isEmpty())
     }
@@ -227,7 +231,11 @@ class CheckoutLifecycleStateTest {
         openCheckout()
         gateway.fixture.rows("orders").single().put("paid", true)
         change { it.leaveCheckout() }
-        compose.waitUntil(8000) { vm!!.field("page") == "Bookings" && !vm!!.checkoutLeaving }
+        compose.waitUntil(8000) { vm!!.field("page") == "Café" && !vm!!.checkoutLeaving }
+        change {
+            it.set("page", "Bookings")
+            it.set("bookingTab", "Orders")
+        }
         compose.onNodeWithText("Order #${orderId.take(8)}").assertIsDisplayed()
         compose
             .onNodeWithText("Order cancelled. Place a new order when you're ready.")

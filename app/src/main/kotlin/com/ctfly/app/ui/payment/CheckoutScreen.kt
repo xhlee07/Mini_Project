@@ -63,11 +63,21 @@ fun HoldCountdown(vm: AppViewModel, deadline: String) {
 
 @Composable
 fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
     val pay = vm.currentCheckoutPayment()
     val status = pay.text("status")
     val q = if (pay.paymentId().isBlank()) vm.checkoutQuote else pay
     val pending = status in listOf("Pending", "Processing")
+    val counterReview = status.isBlank() && vm.field("checkoutReview") == "counter"
+    val counterConfirmed = vm.field("checkoutCounterConfirmed") == "true"
+    val reviewingPayment = pending && !vm.crew
+    val onNavigateBack: () -> Unit = {
+        when {
+            reviewingPayment -> vm.backToPaymentSetup()
+            counterReview && !counterConfirmed -> vm.set("checkoutReview", "")
+            else -> onBack()
+        }
+    }
+    BackHandler(onBack = onNavigateBack)
     val booking = vm.field("checkoutKind") == "Booking"
     val canAct = !vm.busy && !vm.checkoutLeaving
     val feedback = vm.validationError.ifBlank { vm.message }
@@ -81,7 +91,10 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().background(Ink).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, enabled = !vm.checkoutLeaving) {
+            IconButton(
+                onClick = onNavigateBack,
+                enabled = !vm.checkoutLeaving && (!(reviewingPayment || counterReview) || !vm.busy),
+            ) {
                 AppIcon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
             }
             AppText("Checkout", style = MaterialTheme.typography.titleLarge)
@@ -125,7 +138,8 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
                 item {
                     SurfaceCard {
                         Chip(
-                            if (status.isBlank()) "Awaiting payment" else status,
+                            if (counterConfirmed) "Pay at counter"
+                            else if (status.isBlank()) "Awaiting payment" else status,
                             if (status == "Succeeded") Lime else Orange,
                         )
                         q.rows("items").forEach {
@@ -151,7 +165,8 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
                             color = Lime,
                             localize = false,
                         )
-                        if (status.isBlank() || pending) HoldCountdown(vm, q.text("expires_at"))
+                        if ((status.isBlank() || pending) && !counterConfirmed)
+                            HoldCountdown(vm, q.text("expires_at"))
                         if (pay.text("reference").isNotBlank())
                             AppText(
                                 paymentReferenceLabel(pay.text("reference")),
@@ -160,8 +175,16 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
                             )
                     }
                 }
-            if (status.isBlank()) {
-                if (!vm.crew)
+            if (counterConfirmed)
+                item {
+                    SurfaceCard {
+                        AppIcon(Icons.Outlined.CheckCircle, null, tint = Lime)
+                        AppText("Pay at counter confirmed", style = MaterialTheme.typography.titleLarge)
+                        AppText(counterPaymentNote(vm.field("checkoutKind")), color = Muted)
+                    }
+                }
+            else if (status.isBlank()) {
+                if (!vm.crew && !counterReview)
                     item {
                         SurfaceCard {
                             Input(
@@ -190,20 +213,34 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
                         }
                     }
 
-                if (vm.checkoutError.isNotBlank())
+                if (!counterReview && vm.checkoutError.isNotBlank())
                     item {
                         SurfaceCard {
                             AppText(vm.checkoutError, color = Orange)
                             Button(onClick = { vm.reloadCheckout() }) { AppText("Reload checkout") }
                         }
                     }
-                else if (q.length() == 0)
+                else if (!counterReview && q.length() == 0)
                     item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = Lime) }
+                else if (counterReview)
+                    item {
+                        SurfaceCard {
+                            AppText("Pay at counter", fontWeight = FontWeight.Bold)
+                            AppText(counterPaymentNote(vm.field("checkoutKind")), color = Muted)
+                            Button(
+                                onClick = { vm.confirmPayAtCounter() },
+                                enabled = canAct && !expired,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                            ) {
+                                AppText("Confirm pay at counter")
+                            }
+                        }
+                    }
                 else
                     item {
                         SurfaceCard {
                             AppText("Payment method", fontWeight = FontWeight.Bold)
-                            listOf("TNG", "FPX", "Card").forEach { key ->
+                            listOf("TNG", "FPX", "Card", "Counter").forEach { key ->
                                 OutlinedButton(
                                     onClick = { vm.set("checkoutMethod", key) },
                                     enabled = !vm.busy && !vm.checkoutLeaving,
@@ -218,7 +255,11 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
                                 }
                             }
                             Button(
-                                onClick = { vm.startCheckoutPayment() },
+                                onClick = {
+                                    if (vm.field("checkoutMethod", "TNG") == "Counter")
+                                        vm.reviewPayAtCounter()
+                                    else vm.startCheckoutPayment()
+                                },
                                 enabled = canAct && !expired,
                                 modifier =
                                     Modifier.fillMaxWidth()
@@ -311,13 +352,26 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
                 }
             item {
                 if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Lime)
-                TextButton(onClick = onBack, enabled = !vm.checkoutLeaving) {
-                    AppText(if (status == "Succeeded") "Back to your plans" else "Back")
+                TextButton(
+                    onClick = onNavigateBack,
+                    enabled = !vm.checkoutLeaving && (!(reviewingPayment || counterReview) || !vm.busy),
+                ) {
+                    AppText("Back")
                 }
             }
         }
     }
 }
+
+private fun counterPaymentNote(kind: String): String =
+    when (kind) {
+        "Event" ->
+            "Your tournament entry is saved for counter payment. Please pay the entry fee in cash to a staff member at the counter before registration closes."
+        "Order" ->
+            "Your order is saved for counter payment. Pay cash at the counter when you collect it."
+        else ->
+            "Your reservation is held for counter payment. Please pay cash to a staff member at the counter before 15 minutes after the start time to confirm your booking."
+    }
 
 @Composable
 private fun AmountLine(label: String, value: Int) {

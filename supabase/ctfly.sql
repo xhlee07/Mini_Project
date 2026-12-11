@@ -2430,7 +2430,13 @@ begin
      and exists(select 1 from events e where e.event_id=registrations.event_id and e.status='Open' and e.starts_at>now());
   if not found then raise exception 'Already paid, cancelled or checkout hold expired.'; end if;
   msg:='Entry saved for counter payment. Pay cash at the counter before registration closes.';
- else raise exception 'Choose Booking or Event.'; end if;
+ elsif chosen_kind='Order' then
+  update orders set hold_expires_at=null
+   where order_id=sid and user_id=me.profile_id and not paid and status='Pending'
+     and (hold_expires_at is null or hold_expires_at>now());
+  if not found then raise exception 'Already paid, cancelled or checkout hold expired.'; end if;
+  msg:='Order saved for counter payment. Pay cash at the counter when you collect it.';
+ else raise exception 'Choose Booking, Order or Event.'; end if;
  update test_payments set status='Cancelled'
   where kind=chosen_kind and source_id=sid and user_id=me.profile_id and status in ('Pending','Processing');
  return jsonb_build_object('message',msg,'kind',chosen_kind,'id',sid);
