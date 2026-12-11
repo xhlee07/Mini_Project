@@ -518,6 +518,22 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         }
     }
 
+    /** Review step: cancel only this unpaid attempt and show the method choices again. */
+    fun backToPaymentSetup() {
+        if (checkoutLeaving || busy) return
+        val payment = currentCheckoutPayment()
+        if (payment.text("status") !in listOf("Pending", "Processing")) return
+        action(
+            "test_resolve",
+            obj("id" to payment.paymentId(), "outcome" to "Cancel"),
+            onResult = {
+                set("checkoutPayment", "")
+                set("checkoutResult", "")
+                reloadCheckout()
+            },
+        )
+    }
+
     private fun resolveCheckoutPayment(outcome: String) {
         if (checkoutLeaving) return
         action(

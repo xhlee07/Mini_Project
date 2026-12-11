@@ -63,11 +63,13 @@ fun HoldCountdown(vm: AppViewModel, deadline: String) {
 
 @Composable
 fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
     val pay = vm.currentCheckoutPayment()
     val status = pay.text("status")
     val q = if (pay.paymentId().isBlank()) vm.checkoutQuote else pay
     val pending = status in listOf("Pending", "Processing")
+    val reviewingPayment = pending && !vm.crew
+    val onNavigateBack = { if (reviewingPayment) vm.backToPaymentSetup() else onBack() }
+    BackHandler(onBack = onNavigateBack)
     val booking = vm.field("checkoutKind") == "Booking"
     val canAct = !vm.busy && !vm.checkoutLeaving
     val feedback = vm.validationError.ifBlank { vm.message }
@@ -81,7 +83,10 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().background(Ink).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, enabled = !vm.checkoutLeaving) {
+            IconButton(
+                onClick = onNavigateBack,
+                enabled = !vm.checkoutLeaving && (!reviewingPayment || !vm.busy),
+            ) {
                 AppIcon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
             }
             AppText("Checkout", style = MaterialTheme.typography.titleLarge)
@@ -311,7 +316,10 @@ fun CheckoutScreen(vm: AppViewModel, onBack: () -> Unit) {
                 }
             item {
                 if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Lime)
-                TextButton(onClick = onBack, enabled = !vm.checkoutLeaving) {
+                TextButton(
+                    onClick = onNavigateBack,
+                    enabled = !vm.checkoutLeaving && (!reviewingPayment || !vm.busy),
+                ) {
                     AppText(if (status == "Succeeded") "Back to your plans" else "Back")
                 }
             }

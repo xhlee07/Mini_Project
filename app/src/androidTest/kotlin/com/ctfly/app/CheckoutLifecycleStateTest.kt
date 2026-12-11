@@ -172,15 +172,22 @@ class CheckoutLifecycleStateTest {
     }
 
     @Test
-    fun systemBackAfterStartingPaymentCancelsOnlyOnce() {
+    fun systemBackFromReviewReturnsToPaymentChoices() {
         openCheckout()
         change { it.startCheckoutPayment() }
         compose.waitUntil(8000) { vm!!.currentCheckoutPayment().text("status") == "Pending" }
         inst.uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
-        assertCancelled()
-        assertEquals(1, gateway.cancellationRequests.size)
+        compose.waitUntil(8000) {
+            vm!!.field("page") == "Checkout" &&
+                vm!!.field("checkoutPayment").isBlank() &&
+                !vm!!.busy &&
+                vm!!.checkoutQuote.length() > 0
+        }
+        compose.onNodeWithTag("start-test-payment").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("confirm-test-payment").assertDoesNotExist()
+        assertEquals("Pending", gateway.fixture.rows("orders").single().text("status"))
         assertEquals("Cancelled", gateway.fixture.rows("test_payments").single().text("status"))
-        assertTrue(vm!!.cart().isEmpty())
+        assertTrue(gateway.cancellationRequests.isEmpty())
     }
 
     @Test
